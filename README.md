@@ -1,7 +1,5 @@
 # Nova Hub
 
-**Author:** Kaveen Rayala
-
 Nova Hub is an on-premises diagnostics, operations and support platform for Omnissa Horizon. It combines infrastructure health, session diagnostics, Help Desk workflows, capacity insights, alerting, reporting and integration management in one application.
 
 Horizon and Unified Access Gateway collection is read-only by default. Optional support actions require both an assigned action role and explicit feature enablement. Actions use the operator's own Horizon credentials, never the monitoring account, and are written to the Hub audit log.
