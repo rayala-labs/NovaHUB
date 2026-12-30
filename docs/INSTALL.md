@@ -1,7 +1,5 @@
 # Nova Hub: install on a new server
 
-**Author:** Kaveen Rayala
-
 For IT engineers. Full parameter reference: [INSTALL-WindowsServer.md](INSTALL-WindowsServer.md). Roles and domain sign-in: [APP-ROLES.md](APP-ROLES.md).
 
 ## Quick install: the offline installer (recommended)

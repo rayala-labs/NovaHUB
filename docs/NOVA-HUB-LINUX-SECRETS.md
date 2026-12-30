@@ -1,7 +1,5 @@
 # Nova Hub Linux credential store
 
-**Author:** Kaveen Rayala
-
 The Rocky Linux appliance stores credentials encrypted with AES-256-GCM. The keys are root-owned files created at first
 boot and passed to the Hub with systemd `LoadCredential=`. The implementation is `hhd/security/linux_secrets.py`; it
 offers the same protector interface as Windows DPAPI, so the rest of the Hub works the same on both platforms.

@@ -1,7 +1,5 @@
 # deploy/ — Nova Hub
 
-**Author:** Kaveen Rayala
-
 Offline package, Windows service installer, upgrade/uninstall, backup/restore, TLS and credential helpers for **Nova Hub**.
 
 | Script | Use |

@@ -1,7 +1,5 @@
 # Alarms
 
-**Author:** Kaveen Rayala
-
 **Alarms** lists what the background poller found: Horizon components down or warning, certificates and the
 license close to expiry, Pools short on capacity or failing to provision, RDS hosts over the load limit, low datastores and
 down machines. Each alarm keeps its start time, last-seen time, clear time and who acknowledged it.

@@ -1,7 +1,5 @@
 # Nova Hub virtual appliance
 
-**Author:** Kaveen Rayala
-
 The appliance runs Nova Hub on Rocky Linux 10 x86_64 and is deployed from an OVA. It is separate from the Windows
 [Nova Hub Relay](NOVA-HUB-RELAY.md).
 

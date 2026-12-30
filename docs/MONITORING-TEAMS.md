@@ -1,7 +1,5 @@
 # Monitoring and Microsoft Teams alerts
 
-**Author:** Kaveen Rayala
-
 Nova Hub scores Omnissa Horizon infrastructure and VDI components on every alarm poll, debounces worse statuses, and sends **Microsoft Teams** webhook messages when alerting is enabled. Monitoring runs entirely on-premises.
 
 ## What Monitoring does

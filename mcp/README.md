@@ -1,7 +1,5 @@
 # Nova Hub MCP (read-only)
 
-**Author:** Kaveen Rayala
-
 Wraps the **Nova Hub** HTTP API (`backend/`) as [Model Context Protocol](https://modelcontextprotocol.io/) tools so MCP-capable clients can query sessions, machines, pools, FSLogix diagnose, GE groups, users, events, alarms, and AD connectivity — without opening the SPA.
 
 **v1 is read-only.** Session disconnect/logoff/reset, machine reset/recover, AD unlock, FSLogix Close-SmbOpenFile / VHD delete, and HK stage/delete are **not** exposed.

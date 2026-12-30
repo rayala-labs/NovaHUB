@@ -1,7 +1,5 @@
 # App sign-in, roles and users
 
-**Author:** Kaveen Rayala
-
 Nova Hub has its own sign-in. It decides who you are in the app and what the UI and API let you do. Sign in with a local
 account (for example `admin`), as `DOMAIN\username` when domain sign-in is on, or with Microsoft Entra ID when it is enabled.
 

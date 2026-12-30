@@ -1,7 +1,5 @@
 # Install on Windows Server (Windows service)
 
-**Author:** Kaveen Rayala
-
 The app is a Python (FastAPI) backend plus the React UI, run by a private copy of Python. Nothing is installed
 system-wide: no Python on PATH, no MSI, no .NET. The same code runs two ways:
 

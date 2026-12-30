@@ -1,7 +1,5 @@
 # Nutanix Prism Central and AHV
 
-**Author:** Kaveen Rayala
-
 Read-only HTTPS GET against each saved Prism Central. Add one in Settings > Monitored components > Prism Central with its address (port 9440), environment and credential set. The pages are under Infrastructure > Nutanix. Prism Element is not read directly: register the cluster in Prism Central.
 
 The read has its own background job and runs at most once per interval for each Prism Central (default 4 minutes, 60 to 3600 seconds). It does not call the Connection Servers. Opening a page shows stored data and never calls Prism Central.

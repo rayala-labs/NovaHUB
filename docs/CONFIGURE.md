@@ -1,7 +1,5 @@
 # Configure Nova Hub
 
-**Author:** Kaveen Rayala
-
 After install, sign in as `admin` and onboard Horizon in this order: **credential set → Connection Servers → UAGs** (then vCenters as needed). Screenshots use the dark theme with sample data.
 
 Related: [INSTALL.md](INSTALL.md) · [MONITORING-TEAMS.md](MONITORING-TEAMS.md) · [APP-ROLES.md](APP-ROLES.md) · [ALARMS.md](ALARMS.md)

@@ -1,7 +1,5 @@
 # Monitoring › Compliance
 
-**Author:** Kaveen Rayala
-
 One list of the monitored components, with the version each one runs, the vendor's latest, and every reported CVE that hits a product in use (exploited ones marked).
 
 Viewing needs `reach.config.read` or `settings.write`. Every change needs `settings.write` and is audited.

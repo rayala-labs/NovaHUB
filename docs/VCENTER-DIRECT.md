@@ -1,7 +1,5 @@
 # vCenter direct read
 
-**Author:** Kaveen Rayala
-
 Read-only vSphere SOAP and appliance health on each onboarded vCenter. One read per vCenter every 4 minutes (minimum 60 seconds), shared by every pod. No extra Connection Server calls. Off by default.
 
 ## What is read

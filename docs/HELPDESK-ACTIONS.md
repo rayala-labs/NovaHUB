@@ -1,7 +1,5 @@
 # Help Desk actions
 
-**Author:** Kaveen Rayala
-
 Help Desk actions run with the signed-in admin's own Horizon login. AD unlock and FSLogix handle actions run with the same admin's own AD credentials. The read-only service account that the poller uses for health and Help Desk data is never used to change anything.
 
 ## What it does

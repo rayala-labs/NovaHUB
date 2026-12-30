@@ -1,7 +1,5 @@
 # Dell OpenManage Enterprise
 
-**Author:** Kaveen Rayala
-
 Read-only REST against each saved OME. Settings > Monitored components > Dell OME holds up to eight. Each OME is assigned to an environment, and a pod is read only from the OME of its own environment. Each row has its own https address and credential set. The password stays in that credential set. It is not stored in the OME snapshot or written in the log.
 
 The read runs at most once per interval (default 4 minutes), after the Horizon poll has the ESXi list. It does not call the Connection Servers.

@@ -1,7 +1,5 @@
 # LVSI continuous tests
 
-**Author:** Kaveen Rayala
-
 The Hub drives LVSI (Login VSI) continuous tests and reports their results to **Microsoft Teams** through the Monitoring alert path.
 UI: Monitoring > LoginVSI (`#/monitoring/lvsi`) for tests, results, payloads and logs. Monitoring > Configuration > LVSI for the connection, the connection check and accounts. LVSI Public API v7 only (`/publicApi/v7`), documented endpoints only.
 

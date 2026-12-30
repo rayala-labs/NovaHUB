@@ -1,7 +1,5 @@
 # Nova Hub Relay
 
-**Author:** Kaveen Rayala
-
 Nova Hub Relay is a small Windows service for collecting from infrastructure that the Hub server cannot reach. It supports fixed, read-only profiles only: Horizon, UAG, vCenter, Dell OME and Events DB.
 
 ## Boundaries

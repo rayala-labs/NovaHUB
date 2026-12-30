@@ -80,7 +80,7 @@ cd mcp && npm ci && npm test
 
 ## License
 
-Copyright 2026 Kaveen Rayala. Nova Hub is source-available under the [Apache License 2.0 with the Commons Clause](LICENSE).
+Copyright 2026 The Nova Hub Authors. Nova Hub is source-available under the [Apache License 2.0 with the Commons Clause](LICENSE).
 
 - You may use it, including inside a company, and change and share it.
 - You may not sell it, or charge for a product or service whose value comes entirely or substantially from it.
