@@ -70,3 +70,13 @@ Install guide: [docs/INSTALL.md](docs/INSTALL.md). Configure (with screenshots):
 - Local and directory sign-in remain available for recovery and controlled deployments.
 - Administrative mutations are role-gated and audited.
 - Help Desk actions are disabled by default.
+
+## License
+
+Copyright 2026 Kaveen Rayala. Nova Hub is source-available under the [Apache License 2.0 with the Commons Clause](LICENSE).
+
+- You may use it, including inside a company, and change and share it.
+- You may not sell it, or charge for a product or service whose value comes entirely or substantially from it.
+- Copies and forks you share must keep the [LICENSE](LICENSE), the copyright notices and the credit in [NOTICE](NOTICE), and mark the files you changed.
+
+This is a summary; the LICENSE file applies. Third-party packages keep their own licenses.
