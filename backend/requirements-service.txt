@@ -1,0 +1,2 @@
+# Only for the pywin32 service host (used when NSSM isn't available).
+pywin32==311

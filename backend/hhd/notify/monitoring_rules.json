@@ -1,0 +1,617 @@
+{
+  "version": 4,
+  "about": "Monitoring health rules. One entry per health rule. Each site is scored on its own: the site's role (primary or secondary) picks 'levels' or 'secondaryLevels'. Levels are checked top to bottom and the first match wins; no match = operational. In the UI (Monitoring > Health rules) only 'levels', 'secondaryLevels', 'ignore' and (pools) 'lowWater' can be changed; those edits are stored as overrides in SQLite and win over this file. Everything else here is read as shipped, so the How it works page is generated from the same file the code scores with. Entries marked decision 'default' are defaults that an administrator can change at any time.",
+  "policy": {
+    "majorNeedsUserImpact": true,
+    "manualCheck": {
+      "about": "Run check now: a live read-only poll for one component (or all), scored like a dry run; never sends. One run per component (and one 'run all') per minIntervalSec.",
+      "minIntervalSec": 30
+    },
+    "sites": {
+      "about": "A site is a Horizon site discovered from the onboarded pods. Each site is assigned a role in Monitoring > Settings: Primary site or Secondary (DR) site; an unassigned site is scored as primary. Primary-site failures are alerted on Teams. While the primary site is available (see primaryAccepting), a secondary-site failure is Informational: Teams only, and no component outage alert is raised. For Connection Server and gateway rules (followPrimaryWhenDown), when the primary site is not available the secondary site is scored with the primary levels and alerted on Teams. Each server inherits its site's role.",
+      "default": [],
+      "unmatched": "primary",
+      "secondaryCap": "degraded_performance",
+      "allSitesDown": {
+        "when": "healthy == 0 and total > 0",
+        "status": "major_outage",
+        "userImpact": "Every site is down for this component, so users have nowhere to fail over."
+      }
+    },
+    "debounce": {
+      "polls": 3,
+      "about": "3 consecutive polls of the same or worse status before a worse status is sent (production: 3 x 60 s). Major needs 3 majors in a row; otherwise the lowest status seen in the 3 polls is sent."
+    },
+    "maxDataAgeMin": 15,
+    "send": {
+      "retries": 3,
+      "backoffSec": [
+        30,
+        60,
+        120
+      ],
+      "retryOn": [
+        "no response",
+        "408",
+        "429",
+        "5xx"
+      ],
+      "noRetryOn": [
+        "400",
+        "401",
+        "403",
+        "404"
+      ],
+      "timeoutSec": 10
+    },
+    "teams": {
+      "postRecovery": true,
+      "staleAlert": true,
+      "repeatMin": 30,
+      "repeatDecision": "default",
+      "about": "Teams posts on outage start, on every change while open, a repeat update every repeatMin minutes while still not Operational, and on recovery. Default 30 minutes; configurable in Monitoring > Settings, with a per-component override."
+    },
+    "certificates": {
+      "warnDays": 30,
+      "components": [
+        "cs",
+        "uag",
+        "vcenter"
+      ],
+      "field": "certificate.valid_to",
+      "scoreExpiringSoon": false
+    },
+    "maintenance": {
+      "component": "A component window suppresses outage and Teams alerts for that component for the duration of the window (local mute only).",
+      "node": "A server window excludes that server from scoring and Teams alerts until the window ends.",
+      "change": "Each window needs a reference (ticket, change or job name). With Sending off the Teams message is logged as staged and not delivered."
+    },
+    "errors": {
+      "horizon401": "A Horizon sign-in failure (401 / INVALID_CREDENTIALS) or a Connection Server that returns 0 nodes makes that site Unknown: nothing is sent and the last status is kept. It never scores as an outage.",
+      "webhook401": "HTTP 401 from a Teams webhook or saved credential means the URL or secret is wrong. It is not a Horizon credential problem and is not retried.",
+      "peerCs": "ESXi / vCenter INVALID_CREDENTIALS from one Connection Server is ignored when a peer Connection Server in the same pod reported fine."
+    },
+    "primaryAccepting": {
+      "csHealthyMin": 1,
+      "uagOkMin": 1,
+      "decision": "default",
+      "about": "Primary site service availability: the primary site is available when at least 1 primary-site Connection Server is healthy AND at least 1 primary-site gateway (UAG) is OK. Missing data = Unknown, which keeps secondary-site results Informational (Teams only). Default; change in Monitoring > Settings."
+    },
+    "schedule": {
+      "defaultIntervalMin": 10,
+      "about": "Default Teams repeat cadence while a non-operational status is open (see teams.repeatMin). Recovery always sends a recovery card when enabled."
+    }
+  },
+  "code": [
+    "Collecting the data (Horizon REST GETs, AD probe) and turning each server into ok / warn / down (nodeRule text describes it).",
+    "The debounce, data-age, retry and site-role mechanics (their numbers are in policy).",
+    "Payload format: Teams Adaptive Card with MessageCard fallback."
+  ],
+  "openItems": [
+    {
+      "item": "Missing pool capacity",
+      "current": "Unknown (nothing sent, last status kept).",
+      "why": "A missing capacity reading is not proof of health."
+    }
+  ],
+  "rules": {
+    "cs": {
+      "type": "nodes",
+      "unit": "Connection Server",
+      "section": "connection-server",
+      "groupBy": "site",
+      "bad": [
+        "down",
+        "warn"
+      ],
+      "ignore": [],
+      "what": "Each Connection Server's status, its Horizon services, replication to its peers and its certificate.",
+      "fields": [
+        "status",
+        "services[].status",
+        "cs_replications[].status",
+        "certificate.valid_to"
+      ],
+      "source": {
+        "system": "Horizon Connection Server REST API (read-only GET)",
+        "endpoints": [
+          "/rest/monitor/v6/connection-servers"
+        ],
+        "credential": "horizon",
+        "doc": "Connection Server health scoring"
+      },
+      "nodeRule": "A server counts as failing when a Horizon service on it is not UP or its status is not OK (replication failure or an expired certificate included). A certificate that is only expiring soon does not count (Teams warning instead). Secondary-site failures are Informational (Teams only) while the primary site is available; when it is not, the secondary site is scored with the primary levels and alerted on Teams.",
+      "levels": [
+        {
+          "status": "major_outage",
+          "when": "bad >= 2",
+          "userImpact": "Two or more primary-site Connection Servers are failing; users may be unable to sign in or launch desktops."
+        },
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ],
+      "ignoreNote": "Servers are excluded from scoring per server in Monitoring > Components > Servers. Names in this list are matched case-insensitively on the short host name (the text before the first dot).",
+      "secondaryLevels": [
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ],
+      "followPrimaryWhenDown": true
+    },
+    "uag": {
+      "type": "nodes",
+      "unit": "UAG",
+      "section": "gateway",
+      "groupBy": "site",
+      "bad": [
+        "down",
+        "warn",
+        "unknown"
+      ],
+      "ignore": [],
+      "what": "Each Unified Access Gateway's status and certificate, as the Connection Server sees it.",
+      "fields": [
+        "status",
+        "active_connection_count",
+        "certificate.valid_to"
+      ],
+      "source": {
+        "system": "Horizon Connection Server REST API (read-only GET)",
+        "endpoints": [
+          "/rest/monitor/v5/gateways"
+        ],
+        "credential": "horizon",
+        "doc": "Gateway (UAG) health scoring"
+      },
+      "nodeRule": "A gateway counts as failing when its status is anything other than OK (including not reported). Primary site: 1 or more failing = Partial outage on Teams, none OK = Major outage. Secondary-site gateways are Informational (Teams only) while the primary site is available. Expiring-soon certificates do not count (Teams warning instead).",
+      "levels": [
+        {
+          "status": "major_outage",
+          "when": "healthy == 0 and total > 0",
+          "userImpact": "No primary-site gateway is OK; external users cannot connect through the primary site."
+        },
+        {
+          "status": "partial_outage",
+          "when": "bad >= 1"
+        }
+      ],
+      "secondaryLevels": [
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ],
+      "followPrimaryWhenDown": true
+    },
+    "esxi": {
+      "type": "nodes",
+      "unit": "ESXi host",
+      "section": "esxi-host",
+      "groupBy": "cluster",
+      "bad": [
+        "down"
+      ],
+      "ignore": [],
+      "what": "Whether each ESXi host is connected to vCenter, grouped by cluster.",
+      "fields": [
+        "status / connection_state",
+        "maintenance_mode",
+        "cluster_name"
+      ],
+      "source": {
+        "system": "Horizon Connection Server REST API (read-only GET)",
+        "endpoints": [
+          "/rest/monitor/v5/virtual-centers",
+          "/rest/monitor/v3/esx-hosts"
+        ],
+        "credential": "horizon",
+        "doc": "ESXi cluster scoring (Teams-only warnings)"
+      },
+      "nodeRule": "Teams only: no component outage status. Per cluster, counts disconnected / not-responding hosts, leaving out hosts in maintenance mode: 3-7 = warning, 8+ = critical in Teams (worst cluster wins). INVALID_CREDENTIALS from one CS is ignored when a peer CS in the pod is fine.",
+      "levels": [
+        {
+          "status": "major_outage",
+          "when": "down >= 8",
+          "userImpact": "Eight or more ESXi hosts in one cluster are disconnected, so desktops on them are unavailable."
+        },
+        {
+          "status": "degraded_performance",
+          "when": "down >= 3"
+        }
+      ],
+      "excludeMaintenance": true,
+      "roleApplies": false,
+      "teamsOnly": true,
+      "teamsSeverity": {
+        "degraded_performance": "warning",
+        "major_outage": "critical"
+      }
+    },
+    "vcenter": {
+      "type": "nodes",
+      "unit": "vCenter",
+      "section": "virtual-center",
+      "groupBy": "site",
+      "bad": [
+        "down"
+      ],
+      "ignore": [],
+      "what": "Each vCenter's status and its link to the Connection Servers.",
+      "fields": [
+        "status",
+        "connection_servers[].status",
+        "certificate.valid_to"
+      ],
+      "source": {
+        "system": "Horizon Connection Server REST API (read-only GET)",
+        "endpoints": [
+          "/rest/monitor/v5/virtual-centers"
+        ],
+        "credential": "horizon",
+        "doc": "vCenter reachability scoring"
+      },
+      "nodeRule": "A vCenter counts as down when Horizon reports it down or can't reach it. Running desktops keep working; provisioning and power operations stop. A certificate that is only expiring soon does not count (Teams warning instead). Secondary-site results are not suppressed (same as ESXi).",
+      "levels": [
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ],
+      "roleApplies": false,
+      "decision": "vCenter unreachable or down = Degraded."
+    },
+    "rds": {
+      "type": "nodes",
+      "unit": "RDS farm",
+      "section": "farms",
+      "groupBy": "farm",
+      "bad": [
+        "down",
+        "warn"
+      ],
+      "ignore": [],
+      "what": "Each RDS farm's health (published apps and hosted desktops).",
+      "fields": [
+        "farm health",
+        "rds-servers status"
+      ],
+      "source": {
+        "system": "Horizon Connection Server REST API (read-only GET)",
+        "endpoints": [
+          "/rest/inventory/v4/farms",
+          "/rest/inventory/v3/rds-servers",
+          "/rest/monitor/v4/rds-servers"
+        ],
+        "credential": "horizon"
+      },
+      "nodeRule": "A usable RDS host is enabled, in state AVAILABLE or CONNECTED, and not full or blocked. Each farm is counted once across every site: down only when it has 0 usable hosts at every site, warning when some hosts (or one site's copy) are unusable but the farm still serves. Defaults (configurable): some hosts unusable = Degraded; a farm down everywhere = Partial; every farm down = Major. A site that could not be read makes the tile Unknown.",
+      "levels": [
+        {
+          "status": "major_outage",
+          "when": "down == total and total > 0",
+          "userImpact": "Every RDS farm is down at every site, so no published app or hosted desktop can be launched."
+        },
+        {
+          "status": "partial_outage",
+          "when": "down >= 1"
+        },
+        {
+          "status": "degraded_performance",
+          "when": "warn >= 1"
+        }
+      ],
+      "usableHost": {
+        "states": [
+          "AVAILABLE",
+          "CONNECTED"
+        ],
+        "unusableFlags": [
+          "disabled",
+          "full",
+          "blocked"
+        ]
+      },
+      "roleApplies": false,
+      "decision": "default"
+    },
+    "pool": {
+      "type": "pool",
+      "unit": "desktop",
+      "section": "pools",
+      "groupBy": "all",
+      "bad": [],
+      "ignore": [],
+      "what": "How many desktops are available in the global pools mapped to this component, summed across sites (Restricted pods only; Azure not in scope).",
+      "fields": [
+        "machines",
+        "free percent",
+        "enabled",
+        "provisioning enabled",
+        "pattern_naming_settings.max_number_of_machines",
+        "provisioning errors"
+      ],
+      "source": {
+        "system": "Horizon Connection Server REST API (read-only GET)",
+        "endpoints": [
+          "/rest/inventory/v1/desktop-pools",
+          "/rest/monitor/v2/desktop-pools",
+          "/rest/inventory/v1/machines"
+        ],
+        "credential": "horizon",
+        "doc": "Desktop pool capacity scoring"
+      },
+      "nodeRule": "Critical global pools on Restricted pods only (summed across sites; Azure not in scope). Major outage only at 0 desktops available now (capacity above 0). Optional low-water Degraded (off by default) when free-now drops under a %. A mapped pool not found anywhere = Partial outage. On a Standard installation the pool components are Not applicable.",
+      "levels": [
+        {
+          "status": "partial_outage",
+          "when": "found == 0"
+        },
+        {
+          "status": "major_outage",
+          "when": "freeNow <= 0 and total > 0",
+          "userImpact": "No desktop is available in this critical Restricted pool, so agents can't get a desktop."
+        }
+      ],
+      "unknownWhen": "found > 0 and metrics == 0",
+      "roleApplies": false,
+      "scope": "restricted",
+      "critical": true,
+      "decision": "default",
+      "lowWater": {
+        "enabled": false,
+        "pct": 5,
+        "status": "degraded_performance"
+      }
+    },
+    "ad": {
+      "type": "nodes",
+      "unit": "AD domain",
+      "section": "ad-domain",
+      "groupBy": "site",
+      "bad": [
+        "down"
+      ],
+      "ignore": [],
+      "what": "Each Active Directory domain's trust status as the Connection Servers see it.",
+      "fields": [
+        "status",
+        "trust_status",
+        "brokers"
+      ],
+      "source": {
+        "system": "Horizon Connection Server REST API (read-only GET)",
+        "endpoints": [
+          "/rest/monitor/v4/ad-domains"
+        ],
+        "credential": "horizon"
+      },
+      "nodeRule": "A domain counts as down when any Connection Server can't reach it.",
+      "levels": [
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ],
+      "secondaryLevels": [
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ]
+    },
+    "svcacct": {
+      "type": "nodes",
+      "unit": "service account",
+      "section": "svcacct",
+      "groupBy": "all",
+      "bad": [
+        "down",
+        "warn"
+      ],
+      "ignore": [],
+      "what": "Each monitored service account: disabled, locked, password or account expiry.",
+      "fields": [
+        "userAccountControl",
+        "lockoutTime",
+        "pwdLastSet",
+        "accountExpires"
+      ],
+      "source": {
+        "system": "Active Directory (read-only LDAP search)",
+        "endpoints": [
+          "backend/collectors/AdProbe.ps1 op svcaccounts (read-only LDAP search on the default domain from Settings > General)"
+        ],
+        "credential": "ad"
+      },
+      "nodeRule": "Critical (down) = disabled, locked, password expired, account expired or not found. Warning = password or account expiring within the warn days, 3+ bad password attempts, or no sign-in for 90+ days. AD not reachable, or data older than 3 polls, = Unknown.",
+      "levels": [
+        {
+          "status": "partial_outage",
+          "when": "down >= 1"
+        },
+        {
+          "status": "degraded_performance",
+          "when": "warn >= 1"
+        }
+      ],
+      "unknownWhen": "unknown == total and total > 0",
+      "roleApplies": false
+    },
+    "truesso": {
+      "type": "nodes",
+      "unit": "authenticator",
+      "section": "saml",
+      "groupBy": "site",
+      "bad": [
+        "down"
+      ],
+      "ignore": [],
+      "what": "Each SAML authenticator and TrueSSO connector's status as the Connection Servers see it.",
+      "fields": [
+        "status"
+      ],
+      "source": {
+        "system": "Horizon Connection Server REST API (read-only GET)",
+        "endpoints": [
+          "/rest/monitor/v1/saml-authenticators",
+          "/rest/monitor/v2/true-sso"
+        ],
+        "credential": "horizon"
+      },
+      "nodeRule": "A node counts as bad when its status is down.",
+      "levels": [
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ],
+      "secondaryLevels": [
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ],
+      "sections": [
+        "saml",
+        "true-sso"
+      ]
+    },
+    "eventdb": {
+      "type": "nodes",
+      "unit": "event database",
+      "section": "events-db",
+      "groupBy": "site",
+      "bad": [
+        "down"
+      ],
+      "ignore": [],
+      "what": "The event database connection status.",
+      "fields": [
+        "status"
+      ],
+      "source": {
+        "system": "Horizon Connection Server REST API (read-only GET)",
+        "endpoints": [
+          "/rest/monitor/v1/event-database"
+        ],
+        "credential": "horizon"
+      },
+      "nodeRule": "A node counts as bad when its status is down.",
+      "levels": [
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ],
+      "secondaryLevels": [
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ]
+    },
+    "cert": {
+      "type": "nodes",
+      "unit": "certificate",
+      "section": "connection-server",
+      "groupBy": "site",
+      "bad": [
+        "down",
+        "warn"
+      ],
+      "ignore": [],
+      "what": "Days left on each Connection Server, UAG and vCenter certificate.",
+      "fields": [
+        "status"
+      ],
+      "source": {
+        "system": "Horizon Connection Server REST API (read-only GET)",
+        "endpoints": [
+          "/rest/monitor/v1/connection-servers",
+          "/rest/monitor/v1/gateways",
+          "/rest/monitor/v5/virtual-centers"
+        ],
+        "credential": "horizon"
+      },
+      "nodeRule": "A certificate counts as bad when it expires within 30 days (warn) or has expired (down).",
+      "levels": [
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ],
+      "secondaryLevels": [
+        {
+          "status": "degraded_performance",
+          "when": "bad >= 1"
+        }
+      ],
+      "sections": [
+        "connection-server",
+        "gateway",
+        "virtual-center"
+      ],
+      "certOnly": true,
+      "certWarnDays": 30
+    }
+  },
+  "sources": {
+    "about": "Nova Hub Monitoring scores Horizon health on each alarm poll and sends Microsoft Teams webhook alerts. Rules in this file are the shipped defaults.",
+    "production": "Read-only Horizon REST from onboarded Connection Servers; scored locally; Teams HTTPS outbound only.",
+    "statuses": [
+      "operational",
+      "degraded_performance",
+      "partial_outage",
+      "major_outage",
+      "under_maintenance",
+      "maintenance_complete"
+    ],
+    "design": "Nova Hub Monitoring engine (monitoring_rules.json + UI overrides in hub.db)."
+  },
+  "resolved": [
+    {
+      "item": "Server exclusion",
+      "decision": "Servers are excluded from scoring per server (Monitoring > Components > Servers); nothing is excluded by default.",
+      "source": "Nova Hub Monitoring defaults"
+    },
+    {
+      "item": "Pool mapping",
+      "decision": "Global pools, Restricted pods only, summed across sites per component; mapping selected in the UI from discovered pools.",
+      "source": "Nova Hub Monitoring defaults"
+    },
+    {
+      "item": "Secondary (DR) site",
+      "decision": "Site roles are assigned per discovered site. While the primary site is available (1 healthy Connection Server + 1 OK gateway), secondary-site failures are Informational (Teams only) and no component outage alert is raised; when it is not, secondary-site Connection Server and gateway results use the primary levels.",
+      "source": "Nova Hub Monitoring defaults"
+    },
+    {
+      "item": "UAG",
+      "decision": "1 primary-site gateway down = Partial outage on Teams; none OK = Major outage.",
+      "source": "Nova Hub Monitoring defaults"
+    },
+    {
+      "item": "vCenter",
+      "decision": "Unreachable or down = Degraded.",
+      "source": "Nova Hub Monitoring defaults"
+    },
+    {
+      "item": "Pools",
+      "decision": "Only Restricted pools are critical; Azure out of scope. Major only at 0 available (default); low-water Degraded optional, off.",
+      "source": "Nova Hub Monitoring defaults"
+    },
+    {
+      "item": "ESXi",
+      "decision": "Teams only (warning 3-7, critical 8+ per cluster); no component outage alert is raised.",
+      "source": "Design"
+    },
+    {
+      "item": "Read-back",
+      "decision": "No external status-page read-back; Teams-only alerting.",
+      "source": "Nova Hub Monitoring defaults"
+    }
+  ],
+  "meta": {}
+}

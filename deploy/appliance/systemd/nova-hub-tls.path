@@ -1,0 +1,10 @@
+[Unit]
+Description=Nova Hub certificate change requests
+Documentation=file:/opt/nova-hub/current/docs/NOVA-HUB-APPLIANCE.md
+
+[Path]
+PathExists=/var/lib/nova-hub/tls/requests/request.json
+Unit=nova-hub-tls.service
+
+[Install]
+WantedBy=multi-user.target

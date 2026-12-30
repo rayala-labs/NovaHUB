@@ -1,0 +1,30 @@
+[Unit]
+Description=Nova Hub Appliance Host Key Provisioning
+Documentation=file:/opt/nova-hub/current/docs/NOVA-HUB-LINUX-SECRETS.md
+DefaultDependencies=no
+After=local-fs.target
+Before=nova-hub.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+Group=root
+WorkingDirectory=/opt/nova-hub/current
+ExecStart=/opt/nova-hub/current/venv/bin/python -m hhd.appliance.keys --dir /etc/nova-hub/keys
+UMask=0077
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectHome=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectSystem=strict
+ReadWritePaths=-/etc/nova-hub/keys
+ReadOnlyPaths=/opt/nova-hub
+
+[Install]
+WantedBy=multi-user.target

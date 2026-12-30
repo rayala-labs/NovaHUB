@@ -1,0 +1,89 @@
+/* One look for the shared parts on every page, in light and dark. Loaded after every other
+   stylesheet and scoped to the page body (header and sidebar have their own look). Values come from
+   the theme tokens only; a page that needs a different size uses the size classes below, not its own CSS. */
+
+/* Buttons: default 32 px, --sm 28 px, --xs and table rows 24 px */
+:root .hd-main .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 32px; min-height: 0; padding: 0 14px;
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink);
+  font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1;
+  letter-spacing: normal; text-transform: none; text-decoration: none; white-space: nowrap;
+  box-shadow: none; filter: none; cursor: pointer;
+  transition: background var(--ease), border-color var(--ease), color var(--ease);
+}
+:root .hd-main .btn:hover:not(:disabled) { background: var(--surface-sunk); border-color: color-mix(in srgb, var(--ink) 22%, var(--rule)); }
+:root .hd-main .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:root .hd-main .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+:root .hd-main .btn.btn--sm { height: 28px; padding: 0 10px; }
+:root .hd-main .btn.btn--xs,
+:root .hd-main td .btn { height: 24px; padding: 0 8px; font-size: var(--fs-xs); }
+
+:root .hd-main .btn.btn--primary { background: var(--action); border-color: var(--action); color: var(--action-ink); }
+:root .hd-main .btn.btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--action) 86%, var(--ink)); border-color: color-mix(in srgb, var(--action) 86%, var(--ink)); }
+:root .hd-main .btn.btn--danger { background: var(--surface); border-color: color-mix(in srgb, var(--bad) 45%, transparent); color: var(--bad); }
+:root .hd-main .btn.btn--danger:hover:not(:disabled) { background: var(--bad-soft); border-color: var(--bad); }
+
+:root .hd-main .rl-actions > button {
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px;
+  border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--ink);
+  font-family: var(--font-ui); font-variant: normal; font-size: var(--fs-sm); font-weight: var(--fw-semibold);
+  letter-spacing: normal; text-transform: none; text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+:root .hd-main .rl-actions > button:hover { background: var(--surface-sunk); text-decoration: none; }
+
+/* the detail dock's primary action is a tab-style link, not a filled button */
+:root .hd-main .detail-dock > .panel__actions .btn.btn--primary { background: transparent; border-color: transparent; border-bottom: 2px solid var(--accent); color: var(--ink); border-radius: 0; }
+
+/* Period chips and segmented controls */
+:root .hd-main .pr-chip {
+  display: inline-flex; align-items: center; height: 28px; padding: 0 12px;
+  border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); color: var(--ink);
+  font-size: var(--fs-sm); font-weight: var(--fw-medium);
+}
+:root .hd-main .pr-chip:hover { border-color: var(--action); }
+:root .hd-main .pr-chip.is-on { background: var(--action); border-color: var(--action); color: var(--action-ink); }
+:root .hd-main .hd-seg:not(.rl-tabs) {
+  display: inline-flex; gap: 2px; padding: 3px; border: 0; border-radius: var(--radius); background: var(--surface-sunk);
+}
+:root .hd-main .hd-seg:not(.rl-tabs) :is(button, a) {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ink-muted); box-shadow: none;
+  font-size: var(--fs-sm); font-weight: var(--fw-medium); text-decoration: none; white-space: nowrap;
+}
+:root .hd-main .hd-seg:not(.rl-tabs) :is(button, a) + :is(button, a) { border-left: 0; }
+:root .hd-main .hd-seg:not(.rl-tabs) :is(button, a):hover { color: var(--ink); }
+:root .hd-main .hd-seg:not(.rl-tabs) :is(button.is-active, a.is-on, a.is-active) {
+  background: var(--surface); color: var(--ink); font-weight: var(--fw-semibold); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+/* Underline tab rows (older pages) read like the main tabs */
+:root .hd-main .rl-tabs :is(button, a) { color: var(--ink-muted); font-weight: var(--fw-medium); }
+:root .hd-main .rl-tabs :is(button, a):hover { color: var(--ink); }
+:root .hd-main .rl-tabs :is(.is-on, .is-active) { color: var(--ink) !important; font-weight: var(--fw-semibold); border-bottom-color: var(--accent); }
+
+/* Tabs: same weight everywhere; the selected tab is semibold */
+:root .hd-main .hd-tabs .hd-tabs__tab { font-weight: var(--fw-medium); }
+:root .hd-main .hd-tabs .hd-tabs__tab.hd-tabs__tab--active { font-weight: var(--fw-semibold); }
+:root .hd-main .hd-tabs--sub .hd-tabs__tab { font-size: var(--fs-sm); }
+
+/* Cards and tiles */
+:root .hd-main :is(.ch-card, .card, .panel) { border-radius: var(--radius-card); }
+:root .hd-main :is(.pr-tile, .sv-tile, .svo-tile) { border-radius: var(--radius); }
+:root .hd-main :is(.ch-card__title, .card__title, .panel__title, .pr-chart > h3) {
+  font-family: var(--font-head); font-size: var(--fs-md); font-weight: var(--fw-semibold);
+  letter-spacing: normal; text-transform: none; color: var(--heading);
+}
+
+/* Tables (the report heatmap is a chart, not a table) */
+:root .hd-main table:not(.pr-heat) th {
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: normal; text-transform: none;
+}
+:root .hd-main table:not(.pr-heat) td { font-size: var(--fs-sm); }
+
+/* Form fields */
+:root .hd-main :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) {
+  font-family: var(--font-ui); font-size: var(--fs-body); border-radius: var(--radius);
+}
+:root .hd-main td :is(input, select) { font-size: var(--fs-sm); }

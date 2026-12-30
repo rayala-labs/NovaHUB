@@ -1,0 +1,48 @@
+[Unit]
+Description=Nova Hub certificate change (root worker)
+Documentation=file:/opt/nova-hub/current/docs/NOVA-HUB-APPLIANCE.md
+After=nova-hub.service
+
+[Service]
+# Runs on each request (path unit) and at boot. Boot only undoes an interrupted change (pending.json); with no request
+# and no pending marker it exits at once. Worst case inside one run: two restarts (120 s each) and two 60 s health waits.
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/nova-hub/current
+ExecStart=/opt/nova-hub/current/venv/bin/python -m hhd.appliance.tls_apply
+TimeoutStartSec=900s
+UMask=0077
+StateDirectory=nova-hub-tls
+StateDirectoryMode=0700
+MemoryMax=128M
+TasksMax=32
+LimitNOFILE=256
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/nova-hub
+ReadWritePaths=/etc/nova-hub/tls /var/lib/nova-hub
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

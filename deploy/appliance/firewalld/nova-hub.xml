@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>Nova Hub</short>
+  <description>Allows inbound Nova Hub HTTPS web access on TCP port 8443 only.</description>
+  <port protocol="tcp" port="8443"/>
+</service>

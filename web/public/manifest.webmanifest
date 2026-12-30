@@ -1,0 +1,10 @@
+{
+  "name": "Nova Hub",
+  "short_name": "Nova Hub",
+  "description": "Omnissa Horizon health monitoring and help desk",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e1522",
+  "theme_color": "#162032",
+  "icons": [{ "src": "/brand/nova-logo-dot.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

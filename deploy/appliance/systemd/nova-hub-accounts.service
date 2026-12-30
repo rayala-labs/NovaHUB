@@ -1,0 +1,53 @@
+[Unit]
+Description=Nova Hub appliance admin and root accounts
+Documentation=file:/opt/nova-hub/current/docs/NOVA-HUB-APPLIANCE.md
+Requires=vmtoolsd.service
+After=vmtoolsd.service
+Before=sshd.service nova-hub.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+ConditionPathExists=!/var/lib/nova-hub-accounts/complete
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/nova-hub/current
+ExecStart=/opt/nova-hub/current/venv/bin/python -m hhd.appliance.accounts
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=15s
+TimeoutStartSec=120s
+UMask=0077
+StateDirectory=nova-hub-accounts
+StateDirectoryMode=0700
+MemoryMax=128M
+TasksMax=16
+LimitNOFILE=256
+
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHome=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectSystem=true
+ReadOnlyPaths=/opt/nova-hub
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER CAP_AUDIT_WRITE
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

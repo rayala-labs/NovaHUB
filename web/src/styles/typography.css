@@ -1,0 +1,10 @@
+/* Typography: one family and one type scale for every page. Tokens live in nova-tokens.css.
+   Font sizes elsewhere must use var(--fs-*). */
+body { font-family: var(--font-ui); line-height: var(--lh-body); }
+h1, h2, h3, h4, h5, h6 { font-family: var(--font-head); line-height: var(--lh-tight); }
+button, input, select, textarea { font-family: inherit; }
+input, select, textarea { font-size: var(--fs-body); }
+table { font-size: var(--fs-table); }
+th { font-weight: var(--fw-label); }
+label { font-weight: inherit; }
+code, kbd, pre, samp, .mono, .st-mono, .hd-cp__id { font-family: var(--font-code); font-size: var(--fs-code); }

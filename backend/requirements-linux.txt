@@ -1,0 +1,4 @@
+# Linux appliance only (added to deploy/appliance/requirements.lock on top of requirements.txt; not in the Windows wheelhouse).
+# Native Events DB reader (TDS over TLS). cryptography, cffi, pycparser and typing_extensions are pinned in requirements.txt.
+python-tds==1.17.1
+pyOpenSSL==26.5.1
