@@ -26,6 +26,8 @@ export interface ReachRow {
   ignored?: { reason: string; by?: string | null; at?: number | null; until?: number | null } | null;
   sessions?: number | null;
   group?: string | null;
+  /** ESXi hosts: short name of the vCenter that lists the host. */
+  vCenter?: string | null;
   /** ESXi hosts: from the read-only Horizon monitor data when it carries them. */
   /** Connection Servers (monitor v4+): peak and tunnel connections. */
   connectionsPeak?: number | null;

@@ -15,7 +15,7 @@ from ..security.identity_store import ADMIN_USER
 from ..security.oidc import OidcError
 from ..security.sessions import AppPrincipal
 from ..security.signin import STATUS
-from ..web import body, err, is_https, is_local, ok, remote
+from ..web import MAX_SIGNIN_BODY, body, err, is_https, is_local, ok, remote
 
 router = APIRouter()
 HZ = "hd_sid"
@@ -70,7 +70,7 @@ async def setup(request: Request):
     if o.setup_from_localhost_only and not is_local(request):
         return err("First-run setup only works on the server itself. Open the app at http://localhost on that server, "
                    f"or run {setup_hint()}.", 403)
-    b = await body(request)
+    b = await body(request, limit=MAX_SIGNIN_BODY)
     pw, confirm = b.str("password"), b.str("confirm")
     if pw != confirm:
         return err("The two passwords don't match.")
@@ -94,7 +94,7 @@ async def login(request: Request):
         response = err("Too many sign-in requests. Try again shortly.", 429)
         response.headers["Retry-After"] = str(retry)
         return response
-    b = await body(request)
+    b = await body(request, limit=MAX_SIGNIN_BODY)
     outcome, principal, error = await run_in_threadpool(c.signin.sign_in, b.str("username"), b.str("password"))
     if outcome != "success":
         return err(error, STATUS.get(outcome, 401), locked=outcome == "locked")
@@ -178,7 +178,7 @@ async def change_password(request: Request):
         # 403 + audit; a domain session can never set a local password, its own or anyone's.
         c.identity.audit(p.username, "localuser.denied", p.username, "Password change refused: the password is managed in Active Directory.")
         return err("Your password is managed in Active Directory.", 403, code="managed_in_ad")
-    b = await body(request)
+    b = await body(request, limit=MAX_SIGNIN_BODY)
     cur, new = b.str("currentPassword"), b.str("newPassword")
     user = c.identity.get_user(p.local_user_id)
     if user is None or not PW.verify(cur, c.identity.password_hash_of(p.local_user_id)):

@@ -172,6 +172,8 @@ def members(version: str, web_dist: Path, wheelhouse: Path, lock_path: Path) -> 
         items.append(("app/hhd/" + p.relative_to(BACKEND / "hhd").as_posix(), p))
     for name in ("appsettings.json", "appsettings.Production.json"):
         items.append((f"app/{name}", BACKEND / name))
+    for name in ("LICENSE", "NOTICE"):
+        items.append((f"app/{name}", ROOT / name))
     for p in _files(web_dist):
         items.append(("app/wwwroot/" + p.relative_to(web_dist).as_posix(), p))
     for name in DOCS:

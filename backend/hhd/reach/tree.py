@@ -59,7 +59,8 @@ class InfraTreeSnapshot:
             return entry
         return dict(entry, level=h["level"], health=h)
 
-    def record(self, broker, infra, capacity, now):
+    def record(self, broker, infra, capacity, now, replaces=None):
+        """replaces(host): may this read drop the fallback entry of that Connection Server? None = yes (read by the Hub)."""
         entry = self._health({"podId": infra["podId"], "podName": infra["podName"], "broker": broker,
                               "level": worst(infra["level"], capacity["level"]), "infraLevel": worst(infra["level"], capacity["level"]),
                               "infra": infra, "capacity": capacity, "at": now})
@@ -81,10 +82,17 @@ class InfraTreeSnapshot:
                         continue
                     fallback = key[len("server:"):]
                     prior_host = host_of(str(prior.get("broker") or "")) or fallback
+                    if replaces is not None and not replaces(fallback):
+                        continue
                     if any(same_host(fallback, member) or same_host(prior_host, member) for member in members if member):
                         self._pods.pop(key, None)
             self._pods[infra["podId"].lower()] = entry
             self.updated_utc = now
+
+    def forget(self, pod_id):
+        """Drop an entry whose Connection Server turned out to belong to another pod."""
+        with self._lock:
+            self._pods.pop(pod_id.lower(), None)
 
     def rescore(self):
         """A saved Health rule applies straight away."""
@@ -97,11 +105,16 @@ class InfraTreeSnapshot:
                     self._pods[k] = v
 
     def health_of(self, pod_id=None, pod_name=None):
+        """By pod id. The name counts only when one side has no real pod id: two pods can carry the same name."""
+        def real(x):
+            x = str(x or "").lower()
+            return bool(x) and x != "local" and not x.startswith("server:")
         with self._lock:
-            for v in self._pods.values():
-                if (pod_id and str(v["podId"]).lower() == str(pod_id).lower()) or (pod_name and str(v["podName"]).lower() == str(pod_name).lower()):
-                    return v.get("health"), v["level"]
-        return None, None
+            pods = list(self._pods.values())
+        hit = next((v for v in pods if pod_id and str(v["podId"]).lower() == str(pod_id).lower()), None)
+        if hit is None and pod_name:
+            hit = next((v for v in pods if str(v["podName"]).lower() == str(pod_name).lower() and not (real(pod_id) and real(v["podId"]))), None)
+        return (hit.get("health"), hit["level"]) if hit is not None else (None, None)
 
     def pods(self):
         with self._lock:

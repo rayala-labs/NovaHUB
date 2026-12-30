@@ -141,6 +141,8 @@ class PodCollectors:
         self.fed_at = {}                  # pod id (lower) -> epoch s the federation was read
         self.checked = {}                 # host (lower) -> {"utc": epoch s, "ok": bool, "why": str|None} light check of a secondary
         self.pod_names = {}
+        self.joined = {}                  # host (lower) -> Relay id, when its pod is known only from that Relay
+        self.replaced = {}                # host (lower) -> pod ids it was listed under before, dropped at its next good read
 
     # ---------------- settings
     def global_settings(self):
@@ -167,7 +169,9 @@ class PodCollectors:
                 f["primary_host"] = p
             if "pinned" in body:
                 f["pinned"] = bool(body["pinned"])
-        self.store.put(pod_id, by, **f)
+        # A primary taken from a Relay's word stays marked so until someone picks one (the audit log has who changed what).
+        relayed = "primary_host" not in f and (self.store.get(pod_id) or {}).get("updated_by") == "relay"
+        self.store.put(pod_id, "relay" if relayed else by, **f)
         if pod_id != GLOBAL and "primary_host" in f:
             k = pod_id.lower()
             self.failed_over.pop(k, None)
@@ -185,6 +189,12 @@ class PodCollectors:
         return max(MIN_S, min(int(v) for v in vals))
 
     # ---------------- runtime
+    def primary(self, pod_id, hosts):
+        """The primary as it stands now, without storing anything."""
+        hosts = [h.lower() for h in hosts]
+        p = ((self.store.get(pod_id) or {}).get("primary_host") or "").lower()
+        return p if p in hosts else hosts[0] if hosts else None
+
     def designated(self, pod_id, hosts):
         """The configured primary; first sight of a pod (migration) stores the onboarded Connection Server that comes first."""
         hosts = [h.lower() for h in hosts]

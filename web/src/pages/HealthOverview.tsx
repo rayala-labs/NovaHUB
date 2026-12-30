@@ -12,7 +12,7 @@ import { StatStrip, type Stat } from "../components/StatStrip";
 import { detailHref, type DetailKind } from "../nav";
 import type { Entities, GatewayRow } from "../utils/reachData";
 import { poll } from "../utils/poll";
-import { REFRESH_MS } from "../utils/reachData";
+import { REFRESH_MS, vcLabel } from "../utils/reachData";
 import { safeExternalUrl } from "../utils/externalUrl";
 
 /**
@@ -49,7 +49,7 @@ function statusSlices(xs: Row[]): Slice[] {
 function svcOk(g: GatewayRow) { const s = g.services ?? []; return { ok: s.filter((x) => x.level === "ok").length, total: s.length }; }
 
 type Cfg = {
-  rows: Row[]; kind: DetailKind; tiles: Stat[]; second: { title: string; slices: Slice[] }; cols: Col<Row>[]; key: (r: Row) => string;
+  rows: Row[]; counted?: Row[]; kind: DetailKind; tiles: Stat[]; second: { title: string; slices: Slice[] }; cols: Col<Row>[]; key: (r: Row) => string;
   activity: { prefix: string; metric: string; title: string; unit?: string; names: string[] }; note?: string | null; rowHref?: (r: Row) => string | null;
 };
 
@@ -122,21 +122,21 @@ function cfgFor(type: HealthType, e: Entities, lastPoll: string | null): Cfg {
       };
     }
     case "vcenters": {
-      const rows = e.vcenters as Row[];
-      const hostsOf = (r: Row) => e.esxi.filter((h) => h.podId === r.podId).length;
+      const rows = e.vcenters as Row[], counted = e.totals.vcenters as Row[], hosts = e.totals.esxi as Row[];
+      const hostsOf = (r: Row) => hosts.filter((h) => (h.vCenter ? vcLabel(h.vCenter) === vcLabel(r.name) : h.podId === r.podId)).length;
       const appOf = (r: Row) => (r.appliance?.state === "ok" ? r.appliance : null);
-      const sOk = rows.reduce((a, r) => a + (appOf(r)?.servicesOk ?? 0), 0);
-      const sTot = rows.reduce((a, r) => a + (appOf(r)?.servicesTotal ?? 0), 0);
+      const sOk = counted.reduce((a, r) => a + (appOf(r)?.servicesOk ?? 0), 0);
+      const sTot = counted.reduce((a, r) => a + (appOf(r)?.servicesTotal ?? 0), 0);
       const stMax = rows.map((r) => appOf(r)?.storageMaxPercent).filter((x): x is number => x != null);
       const worstSt = stMax.length ? Math.max(...stMax) : null;
       return {
-        rows, kind: "vcenter", key: (r) => r.podId + "|" + r.name,
-        tiles: [...counts(rows), { label: "ESXi hosts", value: e.esxi.length },
-          { label: "Hosts not responding", value: n(e.esxi as Row[], "down"), level: n(e.esxi as Row[], "down") ? "down" : "ok" },
+        rows, counted, kind: "vcenter", key: (r) => r.podId + "|" + r.name,
+        tiles: [...counts(counted), { label: "ESXi hosts", value: hosts.length },
+          { label: "Hosts not responding", value: n(hosts, "down"), level: n(hosts, "down") ? "down" : "ok" },
           { label: "Appliance services OK", value: sTot ? `${sOk}/${sTot}` : "–", level: sTot ? (sOk === sTot ? "ok" : "down") : undefined },
           { label: "Storage max", value: worstSt != null ? `${worstSt}%` : "–", level: worstSt != null ? (worstSt >= 90 ? "down" : worstSt >= 80 ? "warn" : "ok") : undefined },
           certTile(rows)],
-        second: { title: "ESXi hosts by vCenter", slices: bySessions(rows, hostsOf) },
+        second: { title: "ESXi hosts by vCenter", slices: bySessions(counted, hostsOf) },
         cols: [st, { key: "name", label: "Name", value: (r) => r.name, render: (r) => link("vcenter", r.id ?? r.name, <b>{r.name}</b>) }, pod,
           { key: "state", label: "State", value: (r) => (r.status ?? "–").replace(/_/g, " ") }, { key: "version", label: "Version", value: versionOf },
           { key: "appliance", label: "Appliance", value: (r) => appOf(r)?.overall ?? null,
@@ -155,17 +155,17 @@ function cfgFor(type: HealthType, e: Entities, lastPoll: string | null): Cfg {
       };
     }
     case "hosts": {
-      const rows = e.esxi as Row[];
-      const cpu = rows.map((r) => r.metrics?.cpuPercent).filter((x): x is number => x != null);
-      const mem = rows.map((r) => r.metrics?.memoryPercent).filter((x): x is number => x != null);
+      const rows = e.esxi as Row[], counted = e.totals.esxi as Row[];
+      const cpu = counted.map((r) => r.metrics?.cpuPercent).filter((x): x is number => x != null);
+      const mem = counted.map((r) => r.metrics?.memoryPercent).filter((x): x is number => x != null);
       const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
-      const maint = rows.filter((r) => r.metrics?.maintenance).length;
+      const maint = counted.filter((r) => r.metrics?.maintenance).length;
       return {
-        rows, kind: "esxi", key: (r) => r.podId + "|" + r.name,
-        tiles: [...counts(rows), { label: "VMs", value: sumOf(rows.map((r) => r.metrics?.vmCount))?.toLocaleString() ?? "–" },
+        rows, counted, kind: "esxi", key: (r) => r.podId + "|" + r.name,
+        tiles: [...counts(counted), { label: "VMs", value: sumOf(counted.map((r) => r.metrics?.vmCount))?.toLocaleString() ?? "–" },
           { label: "Avg CPU", value: avg(cpu) == null ? "–" : `${avg(cpu)}%` }, { label: "Avg memory", value: avg(mem) == null ? "–" : `${avg(mem)}%` },
           { label: "Maintenance", value: maint, level: maint ? "warn" : undefined }],
-        second: { title: "VMs by host", slices: bySessions(rows, (r) => r.metrics?.vmCount) },
+        second: { title: "VMs by host", slices: bySessions(counted, (r) => r.metrics?.vmCount) },
         cols: [st, { key: "name", label: "Name", value: (r) => r.name, render: (r) => link("esxi", r.id ?? r.name, <b>{r.name}</b>) }, pod,
           { key: "cluster", label: "Cluster", value: (r) => r.group },
           { key: "state", label: "State", value: (r) => (r.metrics?.maintenance ? "Maintenance" : (r.status ?? "–").replace(/_/g, " ")) }, { key: "version", label: "Version", value: versionOf },
@@ -217,7 +217,7 @@ export function HealthOverview({ type, e, lastPoll, exportRef, level, setLevel }
     <>
       <StatStrip stats={cfg.tiles} />
       <div className="rl-charts">
-        <Donut title="Status" slices={statusSlices(cfg.rows)} onSlice={(k) => setLevel(k)} size={170} />
+        <Donut title="Status" slices={statusSlices(cfg.counted ?? cfg.rows)} onSlice={(k) => setLevel(k)} size={170} />
         <Donut title={cfg.second.title} slices={cfg.second.slices} size={170} empty="Not reported" max={8}
           onSlice={(k) => { const r = cfg.rows.find((x) => `${x.podId ?? ""}|${x.id ?? x.name}` === k); if (r) window.location.hash = detailHref(cfg.kind, r.id ?? r.name).replace(/^#/, ""); }} />
       </div>

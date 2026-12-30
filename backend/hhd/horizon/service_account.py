@@ -193,7 +193,11 @@ class ServiceAccount:
             except Exception as ex:  # noqa: BLE001
                 log.debug("Service account: pod of %s unknown: %s", srv, ex)
                 pod = None
-            pid = (pod[0] if pod else "server:" + (host_of(srv) or srv)).lower()
+            if not pod:  # no Cloud Pod: the poll knows which Connection Servers belong together, so the pod is listed once
+                h = (host_of(srv) or srv).lower()
+                pod = getattr(getattr(self.c, "collectors", None), "host_pod", {}).get(h)
+                pod = pod if pod and str(pod[0]).startswith("server:") else ("server:" + h, h)
+            pid = pod[0].lower()
             if pid in covered:
                 roles[srv.lower()] = "standby"
                 continue
@@ -202,11 +206,7 @@ class ServiceAccount:
             if primary is None:
                 primary = (t, pod)
                 continue
-            if pod:
-                peers[pod[0]] = CpaPodAuthState(pod[0], pod[1], srv, t.access_token, "authed", None, time.time(), True)
-            else:
-                key = "server:" + (host_of(srv) or srv)
-                peers[key] = CpaPodAuthState(key, host_of(srv) or srv, srv, t.access_token, "authed", None, time.time(), True)
+            peers[pod[0]] = CpaPodAuthState(pod[0], pod[1], srv, t.access_token, "authed", None, time.time(), True)
         self.roles = roles
         if primary is None:
             return None

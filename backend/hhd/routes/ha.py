@@ -16,11 +16,12 @@ from .. import backup as BK
 from .. import ha as HA
 from ..security import permissions as P
 from ..security.authz import app_user
-from ..web import body, err, ok
+from ..web import body, err, ok, read_body
 from .backup import _lock as backup_lock, _restart
 
 router = APIRouter()
 ADMIN = P.USERS_MANAGE
+MAX_PEER_BODY = HA.CHUNK_PAGES * HA.DIGEST + 4096        # the largest peer request is one chunk of page hashes
 log = logging.getLogger("hhd.ha")
 
 
@@ -68,8 +69,10 @@ def about_ha(request: Request):
 # ---------------------------------------------------------------- peer (signed)
 async def _peer(request: Request, fn, *, binary=False):
     c = ctx(request)
-    raw = await request.body()
     target = request.url.path + (("?" + request.url.query) if request.url.query else "")
+    if (why := c.ha.precheck(target, request.headers)):
+        return JSONResponse({"error": why}, 403)
+    raw = await read_body(request, MAX_PEER_BODY)
     why = c.ha.verify(request.method, target, request.headers, raw)
     if why:
         return JSONResponse({"error": why}, 403)

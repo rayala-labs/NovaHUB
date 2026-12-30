@@ -113,6 +113,7 @@ def delete_events_db(sid: int, request: Request):
         return err(e, 404)
     if getattr(c, "events_db", None) is not None:
         c.events_db.forget(sid)
+    c.relays.forget_component(sid, ("events-db",))
     _audit(c, by, "eventsdb.delete", s)
     return ok({"deleted": sid})
 

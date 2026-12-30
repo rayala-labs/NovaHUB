@@ -11,6 +11,10 @@ from .. import tlstrust
 from .contracts import CONTRACT_VERSION, MAX_BODY_BYTES, PROFILES, json_bytes, signature
 
 
+class HubRefused(RuntimeError):
+    """The Hub read the request and will not take it. Sending the same data again cannot help."""
+
+
 class RelayClient:
     def __init__(self, state, *, transport=None, timeout=30.0, now=time.time):
         self.state, self.transport, self.timeout, self.now = state, transport, timeout, now
@@ -72,6 +76,8 @@ class RelayClient:
             raise RuntimeError("Hub response is too large.")
         if response.status_code in (401, 403):
             raise PermissionError("Relay authentication was refused.")
+        if response.status_code in (400, 413):
+            raise HubRefused(f"Hub answered HTTP {response.status_code}.")
         if response.status_code >= 400:
             raise RuntimeError(f"Hub answered HTTP {response.status_code}.")
         return response.json()

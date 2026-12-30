@@ -57,7 +57,9 @@ EULA_TEXT = (
     "downtime or loss of data.\n"
     "2. In no event shall the authors or contributors be liable for any claim, damages or other liability arising "
     "from, out of or in connection with the appliance or the use of it.\n"
-    "3. Underlying operating system (Rocky Linux) and third-party open-source packages remain governed by their "
+    "3. Nova Hub is licensed under the Apache License 2.0 with the Commons Clause (the LICENSE and NOTICE files are in "
+    "the application folder). It may not be sold.\n"
+    "4. Underlying operating system (Rocky Linux) and third-party open-source packages remain governed by their "
     "respective open-source licenses.\n"
 )
 

@@ -286,8 +286,8 @@ class HaNode:
         return auth_key(self._key)
 
     # ---- inbound peer requests
-    def verify(self, method: str, target: str, headers, body: bytes) -> str | None:
-        """Returns an error or None. headers: case-insensitive mapping."""
+    def precheck(self, target: str, headers) -> str | None:
+        """What can be refused before the body is read: HA off, or no current signature headers. Returns an error or None."""
         tombstone = not self.enabled and bool(self.cfg().get("removedPeer"))
         if not (self.enabled or tombstone) or not self._key or (tombstone and target != "/api/ha/peer/hello"):
             return "High availability is off on this node."
@@ -299,7 +299,15 @@ class HaNode:
         now = self.clock()
         if abs(now - t) > SKEW_S:
             return "Clock difference with the peer is over 60 s."
-        if not (8 <= len(nonce) <= 64) or not hmac.compare_digest(sig, sign_request(self._auth(), method, target, ts, nonce, body)):
+        return None if 8 <= len(nonce) <= 64 and len(sig) == 64 and sig.isascii() else "Bad signature."
+
+    def verify(self, method: str, target: str, headers, body: bytes) -> str | None:
+        """Returns an error or None. headers: case-insensitive mapping."""
+        if (why := self.precheck(target, headers)):
+            return why
+        ts, nonce, sig = headers.get("x-ha-time") or "", headers.get("x-ha-nonce") or "", headers.get("x-ha-sig") or ""
+        now = self.clock()
+        if not hmac.compare_digest(sig, sign_request(self._auth(), method, target, ts, nonce, body)):
             return "Bad signature."
         with self._lock:
             for k in [k for k, exp in self._nonces.items() if exp < now]:

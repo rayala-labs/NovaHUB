@@ -66,6 +66,7 @@ Copy-Tree (Join-Path $be "hhd") (Join-Path $app "hhd")
 Copy-Tree (Join-Path $be "collectors") (Join-Path $app "collectors")
 Copy-Item -Path (Join-Path $be "appsettings.json"), (Join-Path $be "appsettings.Production.json"), (Join-Path $be "requirements.txt"), (Join-Path $be "requirements-service.txt") -Destination $app
 Copy-Tree (Join-Path $web "dist") (Join-Path $app "wwwroot")
+Copy-Item -LiteralPath (Join-Path $Root "LICENSE"), (Join-Path $Root "NOTICE") -Destination $app
 if ($RelayInstallerPath -and $RelayUnsignedSha256) {
   # Unsigned Relay installer: the approved SHA-256 is pinned inside the application tree and re-checked at each download.
   if ($RelayExpectedSignerSubject -or $RelayExpectedSignerThumbprint) { throw "Use either -RelayUnsignedSha256 or the signer parameters, not both." }

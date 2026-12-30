@@ -37,6 +37,18 @@ def _zone(z):
         return False
 
 
+def _same_database(a, b):
+    """Two connections that read the same event tables. a, b: views (server, database, prefix)."""
+    from ..monitoring.directory import same_host
+
+    def parts(server):
+        host, _, port = server.partition(",")
+        host, _, instance = host.partition("\\")
+        return host, instance.lower(), "" if port == "1433" and not instance else port
+    (ha, *ra), (hb, *rb) = parts(a["server"]), parts(b["server"])
+    return ra == rb and same_host(ha, hb) and all(a[k].lower() == b[k].lower() for k in ("database", "prefix"))
+
+
 class EventsDbSources:
     def __init__(self, path, sets=None, sites=(), seed=()):
         """sets: callable(id) -> credential set dict or None (the Monitored components store). sites / seed: appsettings."""
@@ -84,6 +96,17 @@ class EventsDbSources:
     def get(self, sid):
         r = self._q(lambda c: c.execute("SELECT id," + ",".join(COLS) + " FROM events_db_sources WHERE id=?", (int(sid),)).fetchone())
         return self._view(r) if r else None
+
+    def duplicates(self):
+        """{id: pod that already reads it} for enabled connections to a database an older enabled connection reads."""
+        kept, out = [], {}
+        for s in sorted((x for x in self.list() if x["enabled"]), key=lambda x: x["id"]):
+            first = next((k for k in kept if _same_database(k, s)), None)
+            if first is None:
+                kept.append(s)
+            else:
+                out[s["id"]] = first["pod"]
+        return out
 
     def users_of_set(self, set_id):
         return [f"Events DB {s['pod']}" for s in self.list() if s["credentialSetId"] == set_id]
@@ -158,6 +181,11 @@ class EventsDbSources:
         row, error = self.validate(CI(inp) if not isinstance(inp, CI) else inp, cur)
         if error:
             return None, error
+        if row["enabled"]:
+            new = {"server": row["server"], "database": row["database_name"], "prefix": row["prefix"]}
+            other = next((s for s in self.list() if s["enabled"] and s["id"] != (cur or {}).get("id") and _same_database(s, new)), None)
+            if other is not None:
+                return None, f"{other['pod']} already collects this database. Its events would count twice."
         changed_target = cur is not None and any(str(cur[k]) != str(row[c]) for k, c in
                                                 (("server", "server"), ("database", "database_name"), ("prefix", "prefix"),
                                                  ("credentialSetId", "credential_set_id")))

@@ -199,7 +199,7 @@ function Health({ e, alarms, expiry, updated }: { e: Entities; alarms?: AlarmLis
   const rows: { label: string; c: { down: number; warn: number; ok: number }; total: number; route: Route; href: string; icon: string; title?: string }[] = ([
     ["Pools", e.pools, { page: "environment", tab: "pools" }],
     ["Farms", e.farms, { page: "environment", tab: "farms" }],
-    ["vCenters", e.vcenters, { page: "vcenters" }],
+    ["vCenters", e.totals.vcenters, { page: "vcenters" }],
     ["Connection Servers", e.cs, { page: "connection-servers" }],
     ["UAGs", e.gatewaysAll, { page: "uags" }]
   ] as [string, Lv[], Route][]).map(([label, xs, route]) => ({ label, c: levelCount(xs), total: xs.length, route, href: hashFor(route), icon: label }));
@@ -369,7 +369,7 @@ function EnvCard({ env, e, data, alarms, can, fed = [] }: { env: EnvId; e: Entit
     ["Pods", e.pods, { page: "environment", tab: "pods" }],
     ["Pools", e.pools, { page: "environment", tab: "pools" }],
     ["Farms", e.farms, { page: "environment", tab: "farms" }],
-    ["vCenters", e.vcenters, { page: "vcenters" }],
+    ["vCenters", e.totals.vcenters, { page: "vcenters" }],
     ["Connection Servers", e.cs, { page: "connection-servers" }],
     ["UAGs", e.gatewaysAll, { page: "uags" }]
   ];
@@ -578,16 +578,16 @@ function MixDonut({ title, field, counts }: { title: string; field: string; coun
 }
 
 export function VcGauges({ e }: { e: Entities }) {
-  const hosts = e.esxi.filter((h) => h.metrics);
+  const t = e.totals, hosts = t.esxi.filter((h) => h.metrics);
   const avg = (k: "cpuPercent" | "memoryPercent") => {
     const v = hosts.map((h) => h.metrics![k]).filter((x): x is number => x != null);
     return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
   };
-  const cap = e.datastores.reduce((n, d) => n + (d.capacityGb ?? 0), 0), free = e.datastores.reduce((n, d) => n + (d.freeGb ?? 0), 0);
+  const cap = t.datastores.reduce((n, d) => n + (d.capacityGb ?? 0), 0), free = t.datastores.reduce((n, d) => n + (d.freeGb ?? 0), 0);
   const vms = hosts.reduce((n, h) => n + (h.metrics!.vmCount ?? 0), 0);
   const tb = (gb: number) => (gb >= 1024 ? `${(gb / 1024).toFixed(1)} TB` : `${Math.round(gb)} GB`);
   const totals: [string, ReactNode, TabId, string?][] = [
-    ["vCenters", e.vcenters.length, "vcenters"], ["ESXi Hosts", e.esxi.length, "esxi-hosts"], ["Datastores", e.datastores.length, "overview", "datastores"],
+    ["vCenters", t.vcenters.length, "vcenters"], ["ESXi Hosts", t.esxi.length, "esxi-hosts"], ["Datastores", t.datastores.length, "overview", "datastores"],
     ["VMs", vms || "–", "esxi-hosts"], ["Capacity", cap ? tb(cap) : "–", "overview", "datastores"], ["Free", cap ? tb(free) : "–", "overview", "datastores"]
   ];
   return (

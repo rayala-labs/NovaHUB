@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import json
 import logging
 import ntpath
 import re
@@ -16,7 +17,7 @@ from ..horizon.client import ActionsDisabled
 from ..horizon.client_people import screenconnect_links
 from ..reach.session_observation import build as build_session_observation
 from ..security.authz import app_user
-from ..web import BadBody, body, err, ok, q_bool, q_int, q_str
+from ..web import BadBody, body, err, ok, q_bool, q_int, q_str, read_body
 
 router = APIRouter()
 log = logging.getLogger("hhd.routes.horizon")
@@ -389,9 +390,10 @@ async def machine_action(verb: str, request: Request):
     v = (verb or "").strip().lower()
     if v not in ("reset", "recover", "restart", "rebuild"):
         return err("Verb: reset, recover, restart, or rebuild.", 400)
+    raw = await read_body(request)
     try:
-        b = await request.json()
-    except Exception:  # noqa: BLE001
+        b = json.loads(raw)
+    except ValueError:
         b = {}
     if not isinstance(b, dict):
         b = {}
@@ -899,7 +901,7 @@ async def put_shares(request: Request):
     if (r := _need(request)):
         return r
     try:
-        root = json.loads(await request.body())
+        root = json.loads(await read_body(request))
     except ValueError:
         raise BadBody()
     if not isinstance(root, dict):

@@ -42,9 +42,12 @@ async def put_dell_ome(request: Request):
     svc = getattr(c.infra, "dell_ome", None)
     if svc is None:
         return err("Dell OME is unavailable.", 503)
+    before = {x["id"] for x in svc.entries()}
     doc, e = svc.save(CI(await body(request) or {}), by.username, c.clock.utc_now())
     if e:
         return err(e, 400)
+    for gone in before - {x["id"] for x in svc.entries()}:
+        c.relays.forget_component("ome:" + gone, ("dell-ome",))
     summary = ", ".join(f"{x['name']} ({x['env'] or 'any'}) {'on' if x['enabled'] else 'off'}" for x in doc["omes"]) or "none"
     c.identity.audit(by.username, "dellome.update", "Dell OME", summary[:1500])
     return ok({"omes": svc.view()})

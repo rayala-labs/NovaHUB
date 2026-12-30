@@ -20,7 +20,7 @@ from ..reach.podhealth import overlay as overlay_health
 from ..reach.infra import host_of
 from ..security import permissions as P
 from ..security.authz import app_user
-from ..web import CI, body, dumps, err, q_int, q_str, unauthorized
+from ..web import CI, body, dumps, err, q_int, q_str, read_body, unauthorized
 from ..web import ok as _ok
 from .. import names as _names
 
@@ -60,10 +60,21 @@ def no_service(request):
 async def fresh(c, fn):
     """Background view-cache refresh: take the current service-account session (tokens rotate), then read."""
     s = await c.service_account.session()
-    if s is None:
+    if s is None and not relay_view(c, fn):
         from ..horizon.service_account import MISSING
         raise RuntimeError(MISSING)
     return await fn(c, s)
+
+
+def relay_view(c, fn):
+    """A page that Relay samples can fill, on a Hub that can't sign in to any Connection Server itself."""
+    snap = getattr(c, "tree_snapshot", None)
+    return fn in (_infra, _status, _capacity) and snap is not None and any(c.relay_owns_pod(p["podId"]) for p in snap.pods())
+
+
+async def hub_targets(c, s):
+    """The pods the Hub reads itself. A pod a Relay owns is left out: merge_polled adds it from the Relay's last sample."""
+    return [] if s is None else [t for t in await resolve_targets(c, s) if not c.relay_owns_pod(t.pod_id)]
 
 
 def actor_name(request):
@@ -418,9 +429,9 @@ def _horizon_view(path, perms, fn):
         ident = view_identity(c)
         if ident is None:
             s = await horizon_session(request)
-            if s is None:
+            if s is None and not relay_view(c, fn):
                 return no_service(request)
-            ident = f"{s.server}|{s.domain}\\{s.username}"
+            ident = "relay" if s is None else f"{s.server}|{s.domain}\\{s.username}"
         try:
             if c.view_cache is None:
                 return ok(await fn(c, s))
@@ -470,6 +481,7 @@ def remember_views(c, infra=None, capacity=None):
     """Detail pages read the health tree. Feed it what the list pages just read, so a detail page never says 'no poll'
     while its list shows data. The background poller writes the same tree; the newest read wins."""
     live = c.__dict__.setdefault("_live_views", {"infra": {}, "capacity": {}})
+    read = {p["podId"].lower() for built in (infra, capacity) for p in (built or {}).get("pods") or [] if p.get("podId")}
     for kind, built in (("infra", infra), ("capacity", capacity)):
         for p in (built or {}).get("pods") or []:
             if p.get("podId"):
@@ -478,11 +490,11 @@ def remember_views(c, infra=None, capacity=None):
         return
     now = c.clock.utc_now()
     for pid, ip in live["infra"].items():
-        if not ip.get("sections"):
+        if not ip.get("sections") or pid not in read:  # an earlier read never replaces a newer poll or Relay sample
             continue
         # A live infra read must not wipe the poller's capacity (pools, farms, RDS hosts) for a pod whose capacity
         # was not read live; keep the last recorded capacity until a newer one is read.
-        prev = next((q.get("capacity") for q in c.tree_snapshot.pods() if _pod_keys(q) & _pod_keys(ip)), None)
+        prev = next((q.get("capacity") for q in c.tree_snapshot.pods() if _same_pod(q, ip)), None)
         cap = live["capacity"].get(pid) or (prev if isinstance(prev, dict) and prev.get("pools") else None) \
             or {"podId": ip["podId"], "podName": ip["podName"], "level": UNKNOWN}
         c.tree_snapshot.record(ip.get("broker"), ip, cap, now)
@@ -491,6 +503,18 @@ def remember_views(c, infra=None, capacity=None):
 def _pod_keys(p):
     keys = {str(p.get("podId") or "").strip().lower(), str(p.get("podName") or "").strip().lower()}
     return {k for k in keys if k and k != "local"}
+
+
+def _real_id(p):
+    pid = str(p.get("podId") or "").strip().lower()
+    return "" if pid == "local" or pid.startswith("server:") else pid
+
+
+def _same_pod(a, b):
+    """Two pods with a pod id are the same only by that id: a name is no proof, a Relay reports its own. Placeholders match by name."""
+    if _real_id(a) and _real_id(b):
+        return _real_id(a) == _real_id(b)
+    return bool(_pod_keys(a) & _pod_keys(b))
 
 
 def keeper(c):
@@ -504,27 +528,31 @@ def merge_polled(c, out, kind):
     snap = getattr(c, "tree_snapshot", None)
     if snap is None or not isinstance(out, dict):
         return out
-    have = set()
+    have = []
     for p in out.get("pods") or []:
         if p.get("availability") not in ("not-connected",) and (p.get("sections") if kind == "infra" else p.get("availability") != "not-connected"):
-            have |= _pod_keys(p)
+            have.append(p)
     keep = []
     for p in out.get("pods") or []:  # a not-connected placeholder is replaced by the polled copy of the same pod
-        polled = next((q for q in snap.pods() if _pod_keys(q) & _pod_keys(p)), None)
-        if polled is not None and not (_pod_keys(p) & have) and isinstance(polled.get(kind), dict):
+        polled = next((q for q in snap.pods() if _same_pod(q, p)), None)
+        if polled is not None and not any(_same_pod(p, h) for h in have) and isinstance(polled.get(kind), dict):
             keep.append(dict(polled[kind], source="poll"))
-            have |= _pod_keys(p) | _pod_keys(polled)
+            have += [p, polled]
         else:
             keep.append(p)
     for q in snap.pods():
         body = q.get(kind)
-        if not isinstance(body, dict) or _pod_keys(q) & have:
+        if not isinstance(body, dict) or any(_same_pod(q, h) for h in have):
             continue
         if kind == "capacity" and not body.get("pools"):
             continue
         keep.append(dict(body, source="poll", podId=body.get("podId") or q["podId"], podName=body.get("podName") or q["podName"]))
-        have |= _pod_keys(q)
+        have.append(q)
     out = dict(out, pods=keep)
+    if kind == "infra" and out.get("healthScore") is None:
+        scores = [p["healthScore"] for p in keep if p.get("healthScore") is not None]
+        if scores:
+            out.update(healthScore=min(scores), level=c.infra.score_level(min(scores)))
     if kind == "capacity" and isinstance(out.get("totals"), dict):
         bad = lambda x: x.get("level") in (WARN, DOWN)  # noqa: E731
         its = lambda p, k: ((p.get(k) or {}).get("items") or [])  # noqa: E731
@@ -533,24 +561,25 @@ def merge_polled(c, out, kind):
                          "poolsFlagged": sum(sum(1 for x in its(p, "pools") if bad(x)) for p in keep),
                          "farmsFlagged": sum(sum(1 for x in its(p, "farms") if bad(x)) for p in keep),
                          "rdsHostsHot": sum(sum(1 for x in its(p, "rdsHosts") if bad(x)) for p in keep),
-                         "datastoresLow": sum(sum(1 for x in its(p, "datastores") if bad(x)) for p in keep)}
+                         "datastoresLow": len({(str(x.get("vCenter") or p.get("podId") or "").lower(), x.get("id")) for p in keep
+                                               for x in its(p, "datastores") if bad(x)})}  # one shared by two pods counts once
     return out
 
 
 async def _infra(c, s):
-    out = keeper(c).apply(await c.infra.build(await resolve_targets(c, s)), "infra")
+    out = keeper(c).apply(await c.infra.build(await hub_targets(c, s)), "infra")
     remember_views(c, infra=out)
     return overlay_health(merge_polled(c, out, "infra"), getattr(c, "tree_snapshot", None))
 
 
 async def _status(c, s):
-    out = keeper(c).apply(await c.infra.build(await resolve_targets(c, s)), "infra")
+    out = keeper(c).apply(await c.infra.build(await hub_targets(c, s)), "infra")
     remember_views(c, infra=out)
     return environment_status(overlay_health(merge_polled(c, out, "infra"), getattr(c, "tree_snapshot", None)))
 
 
 async def _capacity(c, s):
-    out = keeper(c).apply(await c.capacity.build(await resolve_targets(c, s)), "capacity")
+    out = keeper(c).apply(await c.capacity.build(await hub_targets(c, s)), "capacity")
     remember_views(c, capacity=out)
     return merge_polled(c, out, "capacity")
 
@@ -699,9 +728,10 @@ async def expiry_owner(request: Request):
     """Set / clear the owner on a cert or license row (hub.db only)."""
     if (r := guard(request, P.REACH_SETTINGS_WRITE, P.SETTINGS_WRITE)):
         return r
+    raw = await read_body(request)
     try:
-        b = await request.json()
-    except Exception:  # noqa: BLE001
+        b = json.loads(raw)
+    except ValueError:
         b = {}
     if not isinstance(b, dict):
         b = {}
@@ -726,9 +756,10 @@ async def expiry_nudge(request: Request):
     """Teams card for runway items (≤ N days). Reuses notify webhook path; no Horizon calls."""
     if (r := guard(request, P.REACH_SETTINGS_WRITE, P.SETTINGS_WRITE)):
         return r
+    raw = await read_body(request)
     try:
-        b = await request.json()
-    except Exception:  # noqa: BLE001
+        b = json.loads(raw)
+    except ValueError:
         b = {}
     if not isinstance(b, dict):
         b = {}
@@ -1282,7 +1313,10 @@ async def update_component(id: int, request: Request):
 def delete_component(id: int, request: Request):
     if (r := guard(request, P.COMPONENTS_WRITE)):
         return r
-    return _reply(request, lambda by: ctx(request).components.delete(id, by))
+    out = _reply(request, lambda by: ctx(request).components.delete(id, by))
+    if ctx(request).components_store.get(id) is None:
+        ctx(request).relays.forget_component(id, ("horizon", "uag", "vcenter"))
+    return out
 
 
 @router.get("/api/monitoring/pods")
@@ -1487,11 +1521,11 @@ async def inventory(request: Request):
     c = ctx(request)
     pods, note = [], None
     s = await horizon_session(request)
-    if s is None:
+    if s is None and not relay_view(c, _infra):
         note = "Gateways and vCenters Horizon reports appear once the service account is set up (Credential sets)."
     else:
         try:
-            pods = (await c.infra.build(await resolve_targets(c, s)))["pods"]
+            pods = merge_polled(c, await c.infra.build(await hub_targets(c, s)), "infra")["pods"]
         except Exception as ex:  # noqa: BLE001
             note = "Horizon couldn't be read: " + str(ex)
     items = merge_inventory(pods, c.components_store.list(), c.reach.Insights.Uag.Appliances or [])

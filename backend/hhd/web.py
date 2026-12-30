@@ -87,8 +87,29 @@ class BadBody(Exception):
     pass
 
 
-async def body(request: Request, required: bool = True) -> CI | None:
-    raw = await request.body()
+class BodyTooLarge(Exception):
+    pass
+
+
+MAX_BODY = 10 * 1024 * 1024        # signed-in requests; file uploads stream to disk (upload_tmp.py)
+MAX_SIGNIN_BODY = 16 * 1024        # sign-in and first-run setup, open to anyone who can reach the Hub
+
+
+async def read_body(request: Request, limit: int = MAX_BODY) -> bytes:
+    """The request body. Stops at the limit, so an oversized request is never held in memory. Use this, not request.body()."""
+    size = request.headers.get("content-length") or ""
+    if size.isdigit() and int(size) > limit:
+        raise BodyTooLarge()
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > limit:
+            raise BodyTooLarge()
+    return bytes(raw)
+
+
+async def body(request: Request, required: bool = True, limit: int = MAX_BODY) -> CI | None:
+    raw = await read_body(request, limit)
     if not raw.strip():
         if required:
             raise BadBody()

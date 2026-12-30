@@ -12,13 +12,17 @@ import time
 
 from ..security.secrets import DpapiSecretProtector
 from .adapters import AdapterRegistry, result_for
-from .client import RelayClient
-from .contracts import MAX_CONCURRENCY, MAX_QUEUE_ITEMS, validate_job, validate_result
+from .client import HubRefused, RelayClient
+from .contracts import MAX_BODY_BYTES, MAX_CONCURRENCY, MAX_QUEUE_ITEMS, ContractError, json_bytes, validate_job, validate_result
 from .state import RelayState
 
 log = logging.getLogger("hhd.relay")
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 DEFAULT_DATA = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "NovaHubRelay")
+
+
+def upload_size(rows) -> int:
+    return len(json_bytes({"results": rows}))
 
 
 class RelayRunner:
@@ -27,6 +31,7 @@ class RelayRunner:
         self.client = client or RelayClient(state)
         self.adapters = adapters or AdapterRegistry(now=now)
         self.now = now
+        self.dropped = 0
 
     @staticmethod
     def _credentials(response):
@@ -44,7 +49,10 @@ class RelayRunner:
             job = validate_job(raw)
             cred = credentials.get((job["componentId"], job["credentialVersion"]))
             payload = await self.adapters.run(job, cred)
-            result = result_for(job, True, started, payload=payload)
+            result = validate_result(result_for(job, True, started, payload=payload))
+            if upload_size([result]) > MAX_BODY_BYTES:
+                raise ContractError("The collected data is too large to send to the Hub.")
+            return result
         except Exception as ex:  # noqa: BLE001 - converted to bounded result, no traceback or body logging
             job = raw if isinstance(raw, dict) else {}
             safe = str(ex)
@@ -54,20 +62,52 @@ class RelayRunner:
                         safe = safe.replace(secret, "***")
             fallback = {"jobId": str(job.get("jobId") or "invalid"), "profile": str(job.get("profile") or "horizon"),
                         "componentId": str(job.get("componentId") or "invalid")}
-            result = result_for(fallback, False, started, error=RuntimeError(safe[:500]))
-        return validate_result(result)
+            try:
+                return validate_result(result_for(fallback, False, started, error=RuntimeError(safe[:500])))
+            except ValueError:
+                log.warning("A job from the Hub was not valid and was skipped.")
+                return None
+
+    def _drop(self, row, why):
+        """A result the Hub will never take must not block the queue. The Hub hands the job out again."""
+        self.dropped += 1
+        log.warning("Relay result %s was dropped: %s", str(row.get("sampleId"))[:128], str(why)[:200])
+        self.state.acknowledge([row.get("sampleId")])
 
     async def flush(self):
         rows = self.state.queued(20)
+        while len(rows) > 1 and upload_size(rows) > MAX_BODY_BYTES:
+            rows = rows[:len(rows) // 2]
         if not rows:
             return 0
-        await self.client.upload(rows)
-        self.state.acknowledge([r["sampleId"] for r in rows])
+        if upload_size(rows) > MAX_BODY_BYTES:
+            self._drop(rows[0], "too large to send")
+            return 0
+        try:
+            await self._send(rows)
+        except HubRefused as ex:
+            if len(rows) == 1:
+                self._drop(rows[0], ex)
+                return 0
+            for row in rows:  # a Hub that refuses the whole batch: find the ones it does not take
+                try:
+                    await self._send([row])
+                except HubRefused as one:
+                    self._drop(row, one)
         return len(rows)
+
+    async def _send(self, rows):
+        answer = await self.client.upload(rows)
+        rejected = answer.get("rejected") if isinstance(answer, dict) else None
+        for item in rejected if isinstance(rejected, list) else []:
+            self.dropped += 1
+            log.warning("The Hub refused Relay result: %s", str(item)[:300])
+        self.state.acknowledge([r.get("sampleId") for r in rows])
 
     async def cycle(self):
         if not self.state.configured():
             raise RuntimeError("Relay is not enrolled.")
+        self.dropped = 0
         await self.flush()
         if self.state.queue_depth() >= MAX_QUEUE_ITEMS:
             raise RuntimeError("Relay offline queue is full.")
@@ -77,7 +117,7 @@ class RelayRunner:
             raise RuntimeError("Hub returned an invalid job lease.")
         credentials = self._credentials(leased)
         try:
-            results = await asyncio.gather(*[self._job(job, credentials) for job in jobs])
+            results = [r for r in await asyncio.gather(*[self._job(job, credentials) for job in jobs]) if r is not None]
         finally:
             for value in credentials.values():
                 value["username"] = value["password"] = ""
@@ -85,7 +125,8 @@ class RelayRunner:
             self.state.enqueue(result)
         if results:
             await self.flush()
-        self.state.update_status(status="active", cycle_utc=int(self.now() * 1000), error=None)
+        self.state.update_status(status="active", cycle_utc=int(self.now() * 1000),
+                                 error=f"{self.dropped} result(s) not taken by the Hub; collected again." if self.dropped else None)
         return {"jobs": len(jobs), "results": len(results), "queueDepth": self.state.queue_depth()}
 
     async def local_request(self):

@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import json
 import logging
+import math
 import threading
 import time
 
 from ..monitoring.history import HistoryStore
 from .alarms import KIND_POLLER, evaluate, new_obs, scope_of
-from .core import env_of, AV_OK, DOWN, WARN, Target
+from .core import env_of, summary_of, worst, AV_OK, DOWN, WARN, Target
+from ..monitoring.directory import same_host
 from .infra import K_CS, K_ESX, K_GW, K_VC, host_of
 from .vc_direct import hardware_history_value
 
@@ -248,12 +251,44 @@ async def _timed(took, name, aw):
         took[name] = time.perf_counter() - t0
 
 
+def _number(v):
+    return v is None or (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v))
+
+
+def _check_relay_sample(pod_id, infra, cap, options):
+    """Raise when a Relay's sample would break what every pod shares: the alarm table, the history, the side menu or a page."""
+    def need(ok, what):
+        if not ok:
+            raise ValueError(what)
+
+    def text(v, optional=False):
+        return isinstance(v, str) or (optional and v is None)
+    json.dumps([infra, cap], allow_nan=False)
+    obs, _cov = evaluate(infra, cap, options)
+    need(all(text(v) for o in obs for v in o.values()), "alarm")
+    need(text(infra["level"]) and text(cap["level"]) and _number(infra.get("healthScore")) and _number(infra.get("sessions")), "pod")
+    for s in infra["sections"]:
+        need(text(s["kind"]) and text(s["label"]) and text(s["level"]), "section")
+        for r in s["rows"]:
+            need(text(r["name"]) and text(r["level"]) and text(r["id"], True) and text(r.get("status"), True), "row")
+            need(all(text(a) for a in r.get("addresses") or []), "address")
+    for k in ("pools", "farms", "rdsHosts", "datastores", "problemMachines", "appPools"):
+        named = k in ("pools", "farms", "datastores")
+        for r in (cap.get(k) or {}).get("items") or []:
+            need(text(r["id"]) and text(r["name"], not named) and text(r["level"] if named else r.get("level"), not named), k)
+            need(all(_number(r.get(f)) for f in ("sessions", "machines", "hosts", "freePercent")), k)
+    need(text(infra["siteKey"]) and text(infra["scope"]) and text(summary_of(infra)), "summary")
+    values = [*pod_samples(pod_id, infra, obs), *capacity_samples(cap), *vcenter_samples(infra, cap)]
+    need(all(isinstance(k, str) and v is not None and _number(v) for k, v in values), "history")
+    need(all(text(v, True) for r in pool_image_rows(cap) for v in r.values()), "image")
+
+
 class _Cycle:
     """What one alarm-poll cycle collects."""
 
     def __init__(self, observations, covered, errors, samples, polled, failed, disabled):
         self.observations, self.covered, self.errors, self.samples, self.polled, self.failed = observations, covered, errors, samples, polled, failed
-        self.disabled, self.done, self.touched, self.pods, self.image_rows, self.flow_pods = disabled, {}, set(), 0, [], []
+        self.disabled, self.done, self.touched, self.pods, self.image_rows, self.flow_pods, self.read = disabled, {}, set(), 0, [], [], []
 
 
 class ReachAlarmEngine:
@@ -337,6 +372,7 @@ class ReachAlarmEngine:
         cache = self.col.host_pod
         h = (host or "").lower()
         if local:
+            self._replaced(h, local[0])
             cache[h] = local
             done = self.__dict__.setdefault("_folded", set())
             if self.history is not None and h not in done:
@@ -350,6 +386,93 @@ class ReachAlarmEngine:
                     log.warning("History repair for %s failed: %s", h, ex)
             return local
         return cache.get(h)
+
+    def _relay_identity(self, server, host):
+        """True when a Relay owns this Connection Server. The pod id comes from the Relay's sample, so the Hub never signs in."""
+        relay = self.relay_pod("server:" + host, [server]) if self.relay_pod is not None else None
+        if relay is None:
+            return False
+        payload = relay.get("payload")
+        infra = payload.get("infra") if isinstance(payload, dict) else None
+        pid = str(infra.get("podId") or "") if isinstance(infra, dict) else ""
+        if relay.get("sampleRelayId") != relay.get("relayId"):
+            return True  # left by the server's previous Relay: the current one hasn't answered yet
+        if pid and not pid.lower().startswith("server:") and (host not in self.col.host_pod or not relay.get("stale")):
+            if (self.col.host_pod.get(host) or ("",))[0].lower() != pid.lower():
+                self.col.joined[host] = relay.get("relayId")
+            self._remember_pod(host, (pid, str(infra.get("podName") or pid)))
+        return True
+
+    def _drop_relayed(self):
+        """A pod id known only from a Relay is forgotten when that Relay no longer owns the server; it is then read again."""
+        for h, relay_id in list(self.col.joined.items()):
+            if self._relay_of(h) != relay_id:
+                self.col.joined.pop(h)
+                self._replaced(h, None)
+                self.col.host_pod.pop(h, None)
+
+    def _replaced(self, host, new_id):
+        """Note the pod id a server had until now. Its entry stays listed until the server is read again under its new id."""
+        old = (self.col.host_pod.get(host) or ("",))[0]
+        if old and not old.lower().startswith("server:") and old.lower() != str(new_id or "").lower():
+            self.col.replaced.setdefault(host, set()).add(old)
+
+    def _settle(self, pod_id, cyc):
+        """This pod was just read: drop what its servers were listed as before, unless another server still belongs there, or may:
+        one that hasn't been read since it was handed back, or the stored primary the Hub hasn't reached since it started."""
+        hp, now, pending = self.col.host_pod, str(pod_id).lower(), self.col.replaced
+        onboarded = {(host_of(s) or s).lower() for s in self.servers}
+        here = [h for h in pending if (hp.get(h) or ("server:" + h,))[0].lower() == now]
+        for h in here:
+            for old in list(pending[h]):
+                primary = ((self.col.store.get(old) or {}).get("primary_host") or "").lower()
+                if primary not in here and primary in onboarded and primary not in hp:
+                    continue  # asked again at the next read
+                pending[h].discard(old)
+                if old.lower() == now or any(p[0].lower() == old.lower() for p in hp.values()) \
+                        or any(old.lower() == x.lower() for g in onboarded for x in pending.get(g) or ()):
+                    continue
+                if self.tree is not None and hasattr(self.tree, "forget"):
+                    self.tree.forget(old)
+                self.col.cache.pop(old.lower(), None)
+                cyc.covered |= {old + x[len(str(pod_id)):] for x in cyc.covered if x.startswith(str(pod_id) + "|")}  # clears its alarms
+                cyc.covered.add(scope_of(old, KIND_POLLER))
+            if not pending[h]:
+                pending.pop(h)
+
+    def _relay_of(self, host):
+        relay = self.relay_pod("server:" + host, [host]) if self.relay_pod is not None else None
+        return None if relay is None else relay.get("relayId")
+
+    def _primary(self, pod_id, hosts):
+        """The pod's primary. A pod first seen only through a Relay's own word is marked so: as soon as the Hub reads that pod id
+        from a Connection Server itself, that server becomes the primary. A Relay can't take over a pod by naming it first."""
+        row = self.col.store.get(pod_id) or {}
+        stored = (row.get("primary_host") or "").lower()
+        gone = stored not in {(host_of(s) or s).lower() for s in self.servers}  # none stored, or no longer onboarded
+        if gone or (stored in hosts and row.get("updated_by") == "relay"):
+            own = [h for h in hosts if self._relay_of(h) is None and h not in self.col.joined]
+            if own or gone:
+                self.col.store.put(pod_id, "migration" if own else "relay", primary_host=(own or hosts)[0])
+        return self.col.designated(pod_id, hosts)
+
+    def _claim(self, pod_id, pod_name, host, infra, relay_id=None):
+        """A pod without Cloud Pod has no pod id. Its other onboarded Connection Servers (same domain, listed in this read) join
+        the pod just read, so each of them isn't counted as a pod of its own. A Relay's sample joins only servers of that Relay."""
+        if not str(pod_id).lower().startswith("server:"):
+            return
+        rows = [r for s in infra.get("sections") or [] if s.get("kind") == K_CS for r in s.get("rows") or []]
+        for server in self.servers:
+            h = (host_of(server) or server).lower()
+            if h == host or h in self.col.host_pod or (relay_id is not None and self._relay_of(h) != relay_id):
+                continue
+            by_name = h.partition(".")[2] == host.partition(".")[2] and any(same_host(h, r.get("name")) for r in rows)
+            if by_name or any(h == str(a).lower() for r in rows for a in r.get("addresses") or []):
+                self.col.host_pod[h] = (pod_id, pod_name)
+                if relay_id is not None:
+                    self.col.joined[h] = relay_id
+                if self.tree is not None and hasattr(self.tree, "forget"):
+                    self.tree.forget("server:" + h)
 
     async def _state_samples(self, t, cycle=None):
         """<kind>:<id>:active|disconnected (+ ge :sessions) per pod, pool, farm and global entitlement, for the detail pages' session trend."""
@@ -465,6 +588,7 @@ class ReachAlarmEngine:
             local = None
         if local:
             self.col.cpa_at[host] = now_s
+            self.col.joined.pop(host, None)  # read by the Hub itself
         return self._remember_pod(host, local)
 
     async def _light(self, server, host, cred, cyc, now_s, discover=False, active=None):
@@ -501,7 +625,9 @@ class ReachAlarmEngine:
                 return
             key = local[0].lower()
             stored = ((self.col.store.get(local[0]) or {}).get("primary_host") or "").lower()
-            primary = stored if stored and stored in all_hosts else self.col.designated(local[0], [host])
+            by_relay = (self.col.store.get(local[0]) or {}).get("updated_by") == "relay"
+            primary = stored if stored and stored in all_hosts and not by_relay else self._primary(
+                local[0], [h for h in all_hosts if h == host or (self.col.host_pod.get(h) or ("",))[0].lower() == key])
             if key in cyc.done or primary != host:
                 self.col.ok(host)
                 self.col.checked[host] = {"utc": now_s, "ok": True, "why": None}
@@ -522,19 +648,20 @@ class ReachAlarmEngine:
         key = pod_id.lower()
         hosts = [(host_of(m) or m).lower() for m in members]
         st = col.settings(pod_id)
-        desig = col.designated(pod_id, hosts)
+        desig = self._primary(pod_id, hosts)
+        pod_name = (col.host_pod.get(desig) or (None, pod_name))[1]  # the primary names the pod
+        col.pod_names[key] = pod_name
         n = st["failover_n"]
         need_inv = col.due(pod_id, "inventory", now_s, st["inventory_s"])
         need_mon = col.due(pod_id, "monitor", now_s, st["monitor_s"])
         relay = self.relay_pod(pod_id, members) if self.relay_pod is not None else None
         if relay is not None:
+            # Only the Relay reads this pod: the Hub signs in to none of its Connection Servers, not even for a light check.
             if need_inv or need_mon:
-                self._accept_relay(pod_id, pod_name, members[hosts.index(desig)], desig, relay, cyc, now_s, need_inv, need_mon)
-            for h, member in zip(hosts, members):
-                check = col.checked.get(h)
-                if check is None or now_s - check["utc"] >= st["secondary_s"] - 5:
-                    await self._light(member, h, cred, cyc, now_s, active=f"Relay {relay.get('relayName') or ''}".strip())
+                ok = self._try_relay(pod_id, pod_name, members[hosts.index(desig)], desig, relay, cyc, now_s, need_inv, need_mon)
+                self._mark_relayed(pod_id, pod_name, hosts, desig, relay, ok, None if ok else cyc.failed[-1]["why"], now_s)
             cyc.covered.add(scope_of(pod_id, KIND_POLLER))
+            cyc.covered |= {scope_of("server:" + h, KIND_POLLER) for h in hosts}  # clears sign-in alarms from before the Relay took over
             return
         acting = cyc.done.get(key)
         if acting is not None:
@@ -572,30 +699,91 @@ class ReachAlarmEngine:
             else:
                 self._mark(h, "standby", None, col.host_pod.get(h), acting)
 
-    def _accept_relay(self, pod_id, pod_name, server, primary, relay, cyc, now_s, need_inv, need_mon):
-        """Record one normalized Relay snapshot through the existing alarm/history/tree path without a Connection Server data read."""
+    def _mark_relayed(self, pod_id, pod_name, hosts, desig, relay, ok, why, now_s):
+        """Connection Server states of a Relay-owned pod, from what the Relay reported."""
+        by = f"Relay {relay.get('relayName') or ''}".strip()
+        infra = (self.col.cache.get(pod_id.lower()) or {}).get("infra") or {}
+        rows = [r for s in infra.get("sections") or [] if s.get("kind") == K_CS for r in s.get("rows") or []]
+        for h in hosts:
+            row = next((r for r in rows if same_host(h, r.get("name"))), None)
+            if h == desig:
+                self._mark(h, "polling" if ok else "failed", why, (pod_id, pod_name), by)
+                self.col.checked[h] = {"utc": now_s, "ok": ok, "why": why}
+            else:
+                self._mark(h, "standby", None, (pod_id, pod_name), by)
+                if ok and row is not None:
+                    up = row.get("level") != DOWN
+                    self.col.checked[h] = {"utc": now_s, "ok": up, "why": None if up else "Down (reported by the Relay)"}
+                else:
+                    self.col.checked.pop(h, None)
+
+    def _relay_sample(self, pod_id, pod_name, relay):
+        """(infra, capacity, None) of a Relay's sample for this pod, or (None, None, why it isn't used)."""
         payload = relay.get("payload")
         if relay.get("stale") or not isinstance(payload, dict) or not isinstance(payload.get("infra"), dict) or not isinstance(payload.get("capacity"), dict):
-            why = relay.get("error") or "No Relay sample has been received."
-            cyc.errors.append(f"{pod_name}: Relay unavailable ({_plain(why)})")
-            cyc.failed.append({"server": primary, "why": "Relay unavailable: " + _plain(why)})
-            cyc.observations.append(new_obs(pod_id, pod_name, "Poller", KIND_POLLER, "relay", relay.get("relayName") or "Relay",
-                                                "relay", WARN, f"Relay data for {pod_name} is not updating: {_plain(why)}"))
-            return False
+            return None, None, "Relay unavailable: " + _plain(relay.get("error") or "No Relay sample has been received.")
+        if relay.get("sampleRelayId") != relay.get("relayId"):
+            return None, None, "The new Relay hasn't answered yet"
         infra, cap = payload["infra"], payload["capacity"]
-        if infra.get("podId") and str(infra["podId"]).lower() != str(pod_id).lower():
-            cyc.errors.append(f"{pod_name}: Relay returned a different pod")
-            cyc.failed.append({"server": primary, "why": "Relay returned a different pod"})
-            return False
-        infra.setdefault("podId", pod_id)
-        infra.setdefault("podName", pod_name)
-        cap.setdefault("podId", pod_id)
-        cap.setdefault("podName", pod_name)
+        own = str(infra.get("podId") or "").lower()
+        if own and not own.startswith("server:") and own != str(pod_id).lower():
+            return None, None, "Relay returned a different pod"
+        row = self.col.store.get(pod_id) or {}
+        primary = (row.get("primary_host") or "").lower()
+        if primary and row.get("updated_by") != "relay" and primary not in self.col.host_pod and self._relay_of(primary) != relay.get("relayId") \
+                and not str(pod_id).lower().startswith("server:") and primary in {(host_of(s) or s).lower() for s in self.servers}:
+            return None, None, f"The pod's primary Connection Server {primary} can't be read"  # another server's Relay doesn't stand in for it
+        for part in (infra, cap):  # both parts are about this pod, whatever the sample calls it
+            part["podId"], part["podName"] = pod_id, pod_name
+        try:
+            for k, v in (("siteKey", str(pod_id)), ("scope", AV_OK), ("sessions", None), ("note", None)):
+                infra.setdefault(k, v)
+            for s in infra["sections"]:
+                s.setdefault("level", worst([r["level"] for r in s["rows"]]))
+            _check_relay_sample(pod_id, infra, cap, self.o)
+        except Exception as ex:  # noqa: BLE001 - one malformed sample must not stop the other pods
+            log.warning("Relay sample for %s can't be used: %s", pod_name, type(ex).__name__)
+            return None, None, "Relay returned data the Hub can't read"
+        return infra, cap, None
+
+    def _try_relay(self, pod_id, pod_name, server, primary, relay, cyc, now_s, need_inv, need_mon):
+        """_accept_relay, all or nothing: a sample that fails half-way leaves nothing behind in this cycle."""
+        lists = (cyc.polled, cyc.observations, cyc.samples, cyc.image_rows)
+        sizes, covered = [len(x) for x in lists], set(cyc.covered)
+        try:
+            return self._accept_relay(pod_id, pod_name, server, primary, relay, cyc, now_s, need_inv, need_mon)
+        except Exception as ex:  # noqa: BLE001
+            for x, n in zip(lists, sizes):
+                del x[n:]
+            cyc.covered.intersection_update(covered)
+            log.warning("Relay sample for %s can't be used: %s", pod_name, type(ex).__name__)
+            return self._relay_failed(pod_id, pod_name, primary, relay, cyc, "Relay returned data the Hub can't read")
+
+    @staticmethod
+    def _relay_failed(pod_id, pod_name, primary, relay, cyc, why):
+        cyc.errors.append(f"{pod_name}: {why}")
+        cyc.failed.append({"server": primary, "why": why})
+        cyc.observations.append(new_obs(pod_id, pod_name, "Poller", KIND_POLLER, "relay", relay.get("relayName") or "Relay",
+                                        "relay", WARN, f"Relay data for {pod_name} is not updating: {why}"))
+        return False
+
+    def _accept_relay(self, pod_id, pod_name, server, primary, relay, cyc, now_s, need_inv, need_mon):
+        """Record one normalized Relay snapshot through the existing alarm/history/tree path without a Connection Server data read."""
+        infra, cap, why = self._relay_sample(pod_id, pod_name, relay)
+        if why is not None:
+            return self._relay_failed(pod_id, pod_name, primary, relay, cyc, why)
         infra["collectedBy"] = relay.get("relayName") or "Relay"
         infra["collectedUtc"] = relay.get("collectedUtc")
         cap["collectedBy"] = relay.get("relayName") or "Relay"
         cap["collectedUtc"] = relay.get("collectedUtc")
-        if need_mon and getattr(self.infra, "reach", None) is not None:
+        # A sample polled again before the next one arrives is shown again, but recorded in the history only once per part.
+        stamp, cached = (relay.get("relayId"), relay.get("collectedUtc")), self.col.cache.get(str(pod_id).lower()) or {}
+        recorded = set()
+        if cached.get("relaySample") == stamp:
+            infra, cap, recorded = cached["infra"], cached["capacity"], cached["recorded"]
+        new_mon, new_inv = need_mon and "monitor" not in recorded, need_inv and "inventory" not in recorded
+        self._claim(pod_id, pod_name, primary, infra, relay.get("relayId"))
+        if new_mon and getattr(self.infra, "reach", None) is not None:
             self.sustain.apply(infra, self.infra.reach.Thresholds)
         try:
             from ..monitoring import ignores as IG
@@ -607,21 +795,24 @@ class ReachAlarmEngine:
         obs, cov = evaluate(infra, cap, self.o)
         cyc.polled.append({"infra": infra, "capacity": cap, "server": primary})
         cyc.observations.extend(drop_disabled(obs, cyc.disabled))
-        if need_mon:
+        if new_mon:
             cyc.samples.extend(pod_samples(pod_id, infra, obs))
-        if need_inv:
+        if new_inv:
             cyc.samples.extend(capacity_samples(cap))
             cyc.image_rows.extend(pool_image_rows(cap))
-        cyc.samples.extend((k, v) for k, v in vcenter_samples(infra, cap) if (need_inv if ":act_" in k else need_mon))
+        cyc.samples.extend((k, v) for k, v in vcenter_samples(infra, cap) if (new_inv if ":act_" in k else new_mon))
         if self.tree is not None:
-            self.tree.record(server, infra, cap, self._now())
+            self.tree.record(server, infra, cap, self._now(), lambda h: self._relay_of(h) == relay.get("relayId") or
+                             (self.col.host_pod.get(h) or ("",))[0].lower() == str(pod_id).lower())
         cyc.covered |= set(cov)
-        self.col.cache[str(pod_id).lower()] = {"infra": infra, "capacity": cap}
+        self.col.cache[str(pod_id).lower()] = {"infra": infra, "capacity": cap, "relaySample": stamp, "recorded": recorded | {
+            part for part, on in (("monitor", need_mon), ("inventory", need_inv)) if on}}
         if need_mon:
             self.col.done(pod_id, "monitor", now_s)
         if need_inv:
             self.col.done(pod_id, "inventory", now_s)
         self.col.ok(primary)
+        cyc.read.append(pod_id)
         cyc.done[str(pod_id).lower()] = f"relay:{relay.get('relayName') or relay.get('relayId') or 'relay'}"
         cyc.pods += 1
         return True
@@ -699,6 +890,8 @@ class ReachAlarmEngine:
             if t.pod_id != pid:  # the same Pod read under its host-name fallback earlier: clear those stale copies
                 cyc.covered |= {pid + x[len(t.pod_id):] for x in cov if x.startswith(t.pod_id + "|")}
             col.cache[key] = {"infra": infra, "capacity": cap}
+            self._claim(t.pod_id, t.pod_name, host, infra)
+            cyc.read.append(t.pod_id)
             if mon:
                 col.done(key, "monitor", now_s)
             if inv:
@@ -729,6 +922,7 @@ class ReachAlarmEngine:
             return [], [], reason or "The alarm poller is off."
         polled, failed, done = [], [], set()
         col = self.col
+        self._drop_relayed()
         # Only each pod's acting primary is read (the designated primary unless it failed over); servers of a pod already read are skipped.
         def rank(srv):
             h = (host_of(srv) or srv).lower()
@@ -736,20 +930,24 @@ class ReachAlarmEngine:
             return 0 if k and col.acting.get(k.lower()) == h else 1 if k is None else 2
         for server in sorted(self.servers, key=rank):
             host = (host_of(server) or server).lower()
+            relayed = self._relay_identity(server, host)
             known = col.host_pod.get(host)
-            if known and known[0].lower() in done:
+            if (known[0] if known else "server:" + host).lower() in done:
                 continue
-            if known and self.relay_pod is not None:
+            if (known or relayed) and self.relay_pod is not None:
+                pod_id = known[0] if known else "server:" + host
                 pod_members = [candidate for candidate in self.servers
-                               if (col.host_pod.get((host_of(candidate) or candidate).lower()) or (None,))[0] == known[0]]
-                relay = self.relay_pod(known[0], pod_members or [server])
+                               if (col.host_pod.get((host_of(candidate) or candidate).lower()) or ("",))[0].lower() == pod_id.lower()]
+                self._primary(pod_id, [(host_of(m) or m).lower() for m in pod_members or [server]])
+                relay = self.relay_pod(pod_id, pod_members or [server])
                 if relay is not None:
-                    payload = relay.get("payload")
-                    if not relay.get("stale") and isinstance(payload, dict) and isinstance(payload.get("infra"), dict) and isinstance(payload.get("capacity"), dict):
-                        polled.append({"infra": payload["infra"], "capacity": payload["capacity"], "server": host})
-                        done.add(known[0].lower())
+                    infra, cap, why = self._relay_sample(pod_id, known[1] if known else host, relay)
+                    if why is None:
+                        polled.append({"infra": infra, "capacity": cap, "server": host})
+                        done.add(pod_id.lower())
+                        self._claim(pod_id, known[1] if known else host, host, infra, relay.get("relayId"))
                     else:
-                        failed.append({"server": host, "why": "Relay unavailable: " + _plain(relay.get("error") or "no sample")})
+                        failed.append({"server": host, "why": why})
                     continue
             sc = self.credentials.for_server(server) if hasattr(self.credentials, "for_server") else cred
             if sc is None:
@@ -776,6 +974,7 @@ class ReachAlarmEngine:
                 infra, cap = await asyncio.gather(self.infra.build_pod(t), self.capacity.build_pod(t))
                 polled.append({"infra": infra, "capacity": cap, "server": host})
                 done.add(key)
+                self._claim(t.pod_id, t.pod_name, host, infra)
             except asyncio.CancelledError:
                 raise
             except Exception as ex:  # noqa: BLE001
@@ -814,9 +1013,12 @@ class ReachAlarmEngine:
                 hp = self.col.host_pod
                 # 1) discovery: a Connection Server whose pod isn't known yet signs in once to read its local pod id (light).
                 all_hosts = [(host_of(x) or x).lower() for x in servers]
+                for h in [h for h, p in hp.items() if p[0].lower().startswith("server:") and p[0][len("server:"):].lower() not in all_hosts]:
+                    hp.pop(h)  # joined to a Connection Server that is no longer onboarded
+                self._drop_relayed()
                 for server in servers:
                     host = (host_of(server) or server).lower()
-                    if host not in hp:
+                    if not self._relay_identity(server, host) and host not in hp:  # a Relay's sample names the pod without a sign-in
                         await self._discover(server, host, cred, cyc, now_s, all_hosts)
                 # 2) per pod: the primary reads everything that is due; the others get a light check when theirs is due.
                 groups = {}
@@ -827,8 +1029,14 @@ class ReachAlarmEngine:
                     g = groups.setdefault(key.lower(), [key, local[1] if local else host, []])
                     g[2].append(server)
                 for key, (pod_id, pod_name, members) in groups.items():
-                    self.col.pod_names[key] = pod_name
+                    owner = hp.get(key[len("server:"):]) if key.startswith("server:") else None
+                    if owner and owner[0].lower() != key and owner[0].lower() in cyc.done:  # joined to a pod read a moment ago
+                        self._mark(key[len("server:"):], "standby", None, owner, cyc.done[owner[0].lower()])
+                        covered |= {pod_id + x[len(owner[0]):] for x in covered if x.startswith(owner[0] + "|")}
+                        continue
                     await self._collect_pod(pod_id, pod_name, members, cred, cyc, now_s)
+                for pod_id in cyc.read:  # once every server's pod is known
+                    self._settle(pod_id, cyc)
                 pods = cyc.pods
                 try:  # per-GE session history (sum of its local pools across the federation's Pods)
                     from .ge_pools import ge_samples

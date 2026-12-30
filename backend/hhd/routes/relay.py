@@ -12,13 +12,13 @@ import uuid
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
 
-from ..relay.contracts import (CONTRACT_VERSION, MAX_BODY_BYTES, ContractError, json_bytes, validate_job, validate_result,
+from ..relay.contracts import (CONTRACT_VERSION, MAX_BODY_BYTES, ContractError, check_timestamp, json_bytes, validate_job, validate_result,
                                verify_signature)
 from ..security import permissions as P
 from ..security.authz import ACCESS_KEY, app_user
 from ..security.identity_store import ADMIN_ROLE
 from ..tlscert import self_signed_sha256
-from ..web import body, err, ok
+from ..web import body, err, ok, read_body
 
 router = APIRouter()
 PROFILE_KIND = {"horizon": "cs", "uag": "uag", "vcenter": "vcenter"}
@@ -159,14 +159,13 @@ async def save_assignment(request: Request):
                 raise ValueError("Relay-owned Events DB connections require an explicit SQL credential set.")
         if not relay_id:
             ctx(request).relays.clear_assignment(profile, component_id=component_id, environment=environment)
-            ctx(request).relays.cancel_jobs(profile, component_id=component_id)
             row = {"relay_id": "direct", "component_id": component_id, "environment": environment, "profile": profile, "enabled": 0}
         else:
             row = ctx(request).relays.save_assignment(
                 relay_id, profile, _actor(request), component_id=component_id, environment=environment, enabled=b.bool("enabled", True))
-            ctx(request).relays.cancel_jobs(profile, component_id=component_id, except_relay=relay_id)
     except ValueError as ex:
         return err(str(ex), 400)
+    _cancel_unowned(ctx(request), profile)
     target = f"component={row['component_id']}" if row["component_id"] is not None else f"environment={row['environment']}"
     ctx(request).identity.audit(_actor(request), "relay.assignment", f"Relay {row['relay_id']}",
                                 f"{target}; profile={row['profile']}; enabled={bool(row['enabled'])}")
@@ -256,26 +255,15 @@ def installer(request: Request):
                         headers={"X-Content-SHA256": p["sha256"], "Cache-Control": "no-store"})
 
 
-async def _read_limited(request: Request, limit: int):
-    """The body, or None once it passes the limit. These endpoints have no sign-in, so it is never buffered whole first."""
-    raw = bytearray()
-    async for chunk in request.stream():
-        raw += chunk
-        if len(raw) > limit:
-            return None
-    return bytes(raw)
-
-
 async def _agent_json(request: Request, require_active: bool = True):
-    raw = await _read_limited(request, MAX_BODY_BYTES)
-    if raw is None:
-        return None, None, err("Relay request is too large.", 413)
     relay_id = request.headers.get("X-Relay-Id") or ""
     try:
         timestamp = int(request.headers.get("X-Relay-Timestamp") or "0")
         sequence = int(request.headers.get("X-Relay-Sequence") or "0")
         nonce = request.headers.get("X-Relay-Nonce") or ""
         key = ctx(request).relays.key(relay_id)
+        check_timestamp(timestamp)
+        raw = await read_body(request, MAX_BODY_BYTES)  # only for a known Relay with a current timestamp
         verify_signature(key, request.headers.get("X-Relay-Signature") or "", request.method, request.url.path,
                          relay_id, timestamp, nonce, sequence, raw, now=int(time.time()))
         if require_active:
@@ -292,9 +280,7 @@ async def _agent_json(request: Request, require_active: bool = True):
 
 @router.post("/api/relay/agent/enroll")
 async def agent_enroll(request: Request):
-    raw = await _read_limited(request, 16_384)
-    if raw is None:
-        return err("Enrollment request is too large.", 413)
+    raw = await read_body(request, 16_384)
     try:
         b = json.loads(raw or b"{}")
         if not isinstance(b, dict) or set(b) - {"schemaVersion", "code", "machine", "version", "capabilities"}:
@@ -326,11 +312,13 @@ def _selected_components(c, relay_id: str):
                 yield comp, profile
     by_pod = {}
     for comp in horizon:
-        key = comp.get("podFoundId") or ("server:" + comp["host"])
+        host = str(comp["host"]).lower()
+        known = c.collectors.host_pod.get(host)  # the last poll knows the pod first, so one collector reads it
+        key = str((known[0] if known else None) or comp.get("podFoundId") or "server:" + host).lower()
         by_pod.setdefault(key, []).append(comp)
     for pod_id, members in by_pod.items():
         hosts = [str(x["host"]).lower() for x in members]
-        primary = c.collectors.designated(pod_id, hosts)
+        primary = c.collectors.primary(pod_id, hosts)
         comp = next((x for x in members if str(x["host"]).lower() == primary), members[0])
         owner = c.relays.owner(int(comp["id"]), "horizon", comp.get("env"))
         if owner is not None and owner["relay_id"] == relay_id:
@@ -347,8 +335,9 @@ def _selected_components(c, relay_id: str):
         yield {"id": key, "host": parsed.hostname, "port": parsed.port or 443,
                "updatedUtc": 0, "relaySource": entry}, "dell-ome"
     if c.events_db is not None and c.events_db.active():
+        twice = c.events_db_sources.duplicates()
         for source in c.events_db_sources.list():
-            if not source.get("enabled") or source.get("credentialSetId") is None:
+            if not source.get("enabled") or source.get("credentialSetId") is None or source["id"] in twice:
                 continue
             owner = c.relays.owner(source["id"], "events-db", source.get("environment"))
             if owner is None or owner["relay_id"] != relay_id or not _relay_version_ok(owner.get("relay_version")):
@@ -397,12 +386,20 @@ def _job_is_owned(c, relay_id: str, job: dict) -> bool:
     return owner is not None and owner["relay_id"] == relay_id
 
 
+def _cancel_unowned(c, profile: str) -> None:
+    """After a route change: jobs (they carry credentials) stop at once for a Relay that lost the route. Every other job goes on."""
+    for job in c.relays.pending_jobs(profile):
+        if not _job_is_owned(c, job["relayId"], job):
+            c.relays.cancel_job(job["jobId"], job["relayId"])
+
+
 @router.post("/api/relay/agent/lease")
 async def agent_lease(request: Request):
     relay_id, b, failure = await _agent_json(request)
     if failure:
         return failure
     c = ctx(request)
+    c.relays.cleanup()
     _queue_due(c, relay_id)
     leased = c.relays.lease(relay_id, int(b.get("limit") or 4))
     jobs = []
@@ -450,9 +447,11 @@ async def agent_results(request: Request):
     raw_results = b.get("results")
     if not isinstance(raw_results, list) or len(raw_results) > 20:
         return err("Results must be an array of at most 20 items.", 400)
-    accepted, duplicate = 0, 0
-    try:
-        for value in raw_results:
+    accepted, duplicate, rejected = 0, 0, []
+    for value in raw_results:
+        # One refused result (its lease ran out during an outage, or its route moved) must not hold back the others: the Relay
+        # drops everything this answer covers, and the job is collected again.
+        try:
             result = validate_result(value)
             if not _job_is_owned(ctx(request), relay_id, result):
                 raise ValueError("Relay no longer owns this collection route.")
@@ -462,8 +461,9 @@ async def agent_results(request: Request):
                                             f"job={result['jobId']}; component={result['componentId']}; profile={result['profile']}; ok={result['ok']}")
             else:
                 duplicate += 1
-    except (ContractError, ValueError) as ex:
-        ctx(request).identity.audit(f"relay:{relay_id}", "relay.result.reject", "Nova Hub Relay",
-                                    f"metadata rejected: {str(ex)[:200]}")
-        return err(str(ex), 400)
-    return ok({"accepted": accepted, "duplicate": duplicate})
+        except (ValueError, TypeError, OverflowError) as ex:
+            sample = str(value.get("sampleId") or "")[:128] if isinstance(value, dict) else ""
+            rejected.append({"sampleId": sample, "reason": str(ex)[:200]})
+            ctx(request).identity.audit(f"relay:{relay_id}", "relay.result.reject", "Nova Hub Relay",
+                                        f"metadata rejected: {str(ex)[:200]}")
+    return ok({"accepted": accepted, "duplicate": duplicate, "rejected": rejected})

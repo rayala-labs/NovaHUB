@@ -57,7 +57,7 @@ def brokers_of(s):
     if s is None:
         return []
     prim = getattr(s, "primary_pod", None)
-    out = [(s.server, s.access_token, prim[0] if prim and prim[0] else None)]
+    out = [(s.server, s.access_token, prim[0] if prim and prim[0] and not str(prim[0]).startswith("server:") else None)]
     for pid, a in sorted((getattr(s, "pod_auth_map", None) or {}).items(), key=lambda kv: str(getattr(kv[1], "pod_name", "") or kv[0]).lower()):
         if (getattr(a, "auth_state", "") or "").lower() == "authed" and a.base_url and a.access_token:
             out.append((a.base_url, a.access_token, None if str(pid).startswith("server:") else pid))

@@ -71,6 +71,15 @@ Install guide: [docs/INSTALL.md](docs/INSTALL.md). Configure (with screenshots):
 - Administrative mutations are role-gated and audited.
 - Help Desk actions are disabled by default.
 
+## Tests
+
+Python 3.12 with `backend/requirements.txt` installed, and Node 20 or later. No other packages are needed.
+
+```text
+python -m unittest discover -s backend/tests -t backend
+cd mcp && npm ci && npm test
+```
+
 ## License
 
 Copyright 2026 Kaveen Rayala. Nova Hub is source-available under the [Apache License 2.0 with the Commons Clause](LICENSE).

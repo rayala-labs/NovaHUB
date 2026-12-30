@@ -7,7 +7,7 @@
   writes status.json, and leaves the service to come back on the new build.
 
   Also usable elevated by hand:
-    powershell -File Apply-NovaHubUpdate.ps1 -SetupExe D:\Installers\NovaHub-Setup-1.0.4.exe
+    powershell -File Apply-NovaHubUpdate.ps1 -SetupExe D:\Installers\NovaHub-Setup-1.0.5.exe
 #>
 [CmdletBinding(DefaultParameterSetName = "FromRequest")]
 param(

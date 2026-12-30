@@ -10,7 +10,14 @@ Nova Hub Relay is a small Windows service for collecting from infrastructure tha
 - The Relay works in outbound mode: it leases jobs and uploads results through Hub HTTPS.
 - The Relay has no arbitrary command, PowerShell, WMI, WinRM, guest-collection or Help Desk action API.
 - Collection defaults to five minutes. A Relay replaces the direct read; it never creates a second Connection Server poll.
+- One collector per pod: either one Relay or the Hub. The pod's primary Connection Server decides which. When several Relays, or a Relay and the Hub, are assigned to Connection Servers of the same pod, only the owner of the primary reads it.
+- For a Relay-owned pod the Hub's poll, light checks and monitoring pages do not read the pod. Help Desk lookups and lists that a Relay does not collect are still read by the Hub on demand, when it can reach the pod.
+- A pod id the Hub reads itself outranks one a Relay reports, and a Relay's sample joins only Connection Servers assigned to that same Relay. When two Relays report the same new pod, the Connection Server listed first becomes its primary; an administrator can change it in the collector settings. A Relay's word about a pod is dropped when the server is taken away from it. Approve only Relays you trust: between two Relays the Hub can't tell which one reports a new pod correctly.
+- One sample is recorded once. A late, older sample never replaces a newer one from the same Relay.
+- One Events DB is collected by one connection. A second enabled connection to the same server, database and prefix is refused.
 - Configured components remain visible with last-good data, source and age when a Relay or target is unavailable.
+- Hub keeps one copy of the collected data per component and profile (last good). Finished jobs and result records are removed after 7 days. Removing a component, or deleting a Relay, removes its records.
+- Changing a route cancels only the jobs of a Relay that no longer owns them. Other environments keep collecting.
 
 ## Authorization
 

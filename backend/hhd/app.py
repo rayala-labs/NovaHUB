@@ -30,7 +30,7 @@ from .routes import ha as ha_routes
 from .routes import helpdesk as helpdesk_routes
 from .routes import relay as relay_routes
 from .security.authz import ENDPOINT_CHECKED, EXEMPT, MUST_CHANGE, UNAUTH, required_permission
-from .web import BadBody, err
+from .web import BadBody, BodyTooLarge, err
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
@@ -278,6 +278,10 @@ def create_app(ctx, start_pollers: bool = True, web_root: str | None = None) -> 
     @app.exception_handler(BadBody)
     async def bad_body(_request, _exc):
         return err("The request body or query string isn't valid.", 400)
+
+    @app.exception_handler(BodyTooLarge)
+    async def body_too_large(_request, _exc):
+        return err("The request is too large.", 413)
 
     for m in (app_auth, app_admin, reach, notify_routes, refresh_routes, backup_routes, support_routes, horizon, helpdesk_routes, relay_routes, tls_admin, directory, dash, activity_routes, push_routes, le_routes, ome_routes, nutanix_routes, about_routes, compliance_routes, ha_routes):
         app.include_router(m.router)

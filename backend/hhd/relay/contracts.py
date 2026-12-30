@@ -48,6 +48,11 @@ def signature(key: bytes, method: str, path: str, relay_id: str, timestamp: int,
     return hmac.new(key, canonical(method, path, relay_id, timestamp, nonce, sequence, body_sha256(body)), hashlib.sha256).hexdigest()
 
 
+def check_timestamp(timestamp: int, now: int | None = None) -> None:
+    if abs(int(now if now is not None else time.time()) - timestamp) > MAX_CLOCK_SKEW_SECONDS:
+        raise ContractError("Request timestamp is outside the allowed window.")
+
+
 def verify_signature(key: bytes, supplied: str, method: str, path: str, relay_id: str, timestamp: int, nonce: str,
                      sequence: int, body: bytes, now: int | None = None) -> None:
     if not ID_RE.fullmatch(relay_id or ""):
@@ -56,8 +61,7 @@ def verify_signature(key: bytes, supplied: str, method: str, path: str, relay_id
         raise ContractError("Invalid request nonce.")
     if sequence < 1:
         raise ContractError("Invalid request sequence.")
-    if abs(int(now if now is not None else time.time()) - timestamp) > MAX_CLOCK_SKEW_SECONDS:
-        raise ContractError("Request timestamp is outside the allowed window.")
+    check_timestamp(timestamp, now)
     want = signature(key, method, path, relay_id, timestamp, nonce, sequence, body)
     if not hmac.compare_digest(want, (supplied or "").strip().lower()):
         raise ContractError("Invalid request signature.")

@@ -37,11 +37,12 @@ def _host_rows(pods):
     seen = set()
     for pod in pods:
         for section in ((pod.get("infra") or {}).get("sections") or []):
-            if str(section.get("kind") or "").lower() not in ("esxi", "esxi-hosts", "hosts"):
+            if str(section.get("kind") or "").lower() not in ("esxi-host", "esxi", "esxi-hosts", "hosts"):
                 continue
             for host in section.get("rows") or []:
-                key = str(host.get("id") or host.get("name") or "").lower()
-                if not key or key in seen:
+                own = str(host.get("id") or host.get("name") or "").lower()
+                key = (str(host.get("vCenter") or "").lower(), own)  # ids repeat across vCenters
+                if not own or key in seen:
                     continue
                 seen.add(key)
                 yield pod, host

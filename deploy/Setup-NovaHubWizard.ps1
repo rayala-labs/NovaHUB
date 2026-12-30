@@ -35,7 +35,7 @@ $LogDirGiven = [bool]$LogDir
 if (-not $LogDir) { $LogDir = Join-Path $env:ProgramData "NovaHub" }
 $man = $null
 try { $man = Get-Content -LiteralPath (Join-Path $PackageDir "manifest.json") -Raw | ConvertFrom-Json } catch { }
-$Version = if ($man -and $man.PSObject.Properties["version"] -and $man.version) { "$($man.version)" } else { "1.0.4" }
+$Version = if ($man -and $man.PSObject.Properties["version"] -and $man.version) { "$($man.version)" } else { "1.0.5" }
 $Commit = if ($man -and $man.PSObject.Properties["commit"] -and $man.commit) { "$($man.commit)" } else { "" }
 $State = Get-HubInstallState -ServiceName $ServiceName -InstallDir $(if ($InstallDir) { $InstallDir.TrimEnd('\') } else { Join-Path $env:ProgramFiles "Nova Hub" })
 if ($Uninstall) {

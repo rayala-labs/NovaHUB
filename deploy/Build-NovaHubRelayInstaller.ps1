@@ -44,7 +44,8 @@ New-Item -ItemType Directory -Path $app | Out-Null
 Write-Host "==> Relay app" -ForegroundColor Cyan
 Copy-Tree (Join-Path $Root "backend\hhd") (Join-Path $app "hhd")
 Copy-Tree (Join-Path $Root "backend\collectors") (Join-Path $app "collectors")
-Copy-Item -LiteralPath (Join-Path $Root "backend\requirements.txt"), (Join-Path $Root "backend\requirements-service.txt") -Destination $app
+Copy-Item -LiteralPath (Join-Path $Root "backend\requirements.txt"), (Join-Path $Root "backend\requirements-service.txt"),
+  (Join-Path $Root "LICENSE"), (Join-Path $Root "NOTICE") -Destination $app
 
 Write-Host "==> Python $pythonVersion" -ForegroundColor Cyan
 Copy-Tree $PythonDir (Join-Path $package "python") @(

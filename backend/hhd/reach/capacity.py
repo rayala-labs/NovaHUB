@@ -209,7 +209,8 @@ class ReachCapacityService:
                   "poolsFlagged": sum(sum(1 for x in p["pools"]["items"] if bad(x)) for p in pods),
                   "farmsFlagged": sum(sum(1 for x in p["farms"]["items"] if bad(x)) for p in pods),
                   "rdsHostsHot": sum(sum(1 for x in p["rdsHosts"]["items"] if bad(x)) for p in pods),
-                  "datastoresLow": sum(sum(1 for x in p["datastores"]["items"] if bad(x)) for p in pods)}
+                  "datastoresLow": len({(str(x.get("vCenter") or p["podId"]).lower(), x["id"]) for p in pods
+                                        for x in p["datastores"]["items"] if bad(x)})}  # one shared by two pods counts once
         level = worst([p["level"] for p in pods if p["availability"] != AV_NOTCONN])
         return {"generatedAtCt": self.clock.format(self.clock.utc_now()), "timeZoneLabel": self.clock.label, "level": level,
                 "thresholds": thresholds_view(self.reach), "totals": totals, "pods": pods}

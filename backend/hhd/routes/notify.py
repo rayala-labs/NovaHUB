@@ -13,7 +13,7 @@ from fastapi.responses import Response
 
 from ..security import permissions as P
 from ..security.authz import app_user
-from ..web import err, ok
+from ..web import err, ok, read_body
 from .reach import allowed, ctx, guard
 
 router = APIRouter()
@@ -22,7 +22,7 @@ TILE_AUDIT = ("name", "componentId", "rule", "pools", "members", "intervalMin", 
 
 async def raw_body(request):
     try:
-        d = json.loads((await request.body()) or b"{}")
+        d = json.loads((await read_body(request)) or b"{}")
     except ValueError:
         return None
     return d if isinstance(d, dict) else None

@@ -51,7 +51,7 @@ from .paths import product_dir
 
 log = logging.getLogger("hhd")
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = os.environ.get("HHD_VERSION") or "1.0.4"
+VERSION = os.environ.get("HHD_VERSION") or "1.0.5"
 RELAY_STALE_MS = 15 * 60 * 1000
 
 
@@ -505,13 +505,13 @@ class AppContext:
             return hit
         self.components.cs_identity = _cs_identity
 
-        def _record(broker, infra, capacity, now, _rec=_rec):
+        def _record(broker, infra, capacity, now, replaces=None):
             try:  # the side menu keeps every server a good read listed (background poller and list pages both record here)
                 from .reach.keep_listed import keeper as _keeper
                 infra, capacity = _keeper(self).apply_pod(infra, "infra"), _keeper(self).apply_pod(capacity, "capacity")
             except Exception as ex:  # noqa: BLE001
                 log.debug("Last-good rows not applied: %s", ex)
-            r = _rec(broker, infra, capacity, now)
+            r = _rec(broker, infra, capacity, now, replaces)
             try:
                 _note_cs_ids(infra)
             except Exception as ex:  # noqa: BLE001
@@ -816,12 +816,27 @@ class AppContext:
         e.relay_pod = self.relay_horizon_result
         return e
 
+    def relay_owns_pod(self, pod_id):
+        """True when a Relay collects this pod. Pages then show its samples instead of reading the pod a second time."""
+        want = str(pod_id or "").lower()
+        found = {}
+        for row in self.components_store.list():
+            if row.get("kind") == "cs" and row.get("enabled"):
+                host = str(row["host"]).lower()
+                known = self.collectors.host_pod.get(host)
+                if want == str((known[0] if known else None) or row.get("podFoundId") or "server:" + host).lower():
+                    found[host] = row
+        if not found:
+            return False
+        row = found[next(iter(found)) if len(found) == 1 else self.collectors.primary(pod_id, list(found))]
+        return self.relays.owner(int(row["id"]), "horizon", row.get("env")) is not None
+
     def relay_horizon_result(self, pod_id, members):
         """Resolve the pod's designated primary to one Relay owner and its normalized last-good snapshot."""
         from .monitoring.directory import same_host
         from .reach.infra import host_of
         hosts = [(host_of(m) or m).lower() for m in members]
-        primary = self.collectors.designated(pod_id, hosts)
+        primary = self.collectors.primary(pod_id, hosts)
         component = next((row for row in self.components_store.list()
                           if row.get("kind") == "cs" and row.get("enabled") and same_host(row.get("host"), primary)), None)
         if component is None:
@@ -834,7 +849,7 @@ class AppContext:
             return {"relayId": owner["relay_id"], "relayName": owner.get("relay_name"), "payload": None,
                     "error": "No Relay sample has been received."}
         age = max(0, int(self.clock.utc_now().timestamp() * 1000) - int(sample["collected_utc"]))
-        return {"relayId": owner["relay_id"], "relayName": owner.get("relay_name"), "payload": sample["payload"],
+        return {"relayId": owner["relay_id"], "relayName": owner.get("relay_name"), "sampleRelayId": sample["relay_id"], "payload": sample["payload"],
                 "collectedUtc": sample["collected_utc"], "receivedUtc": sample["received_utc"],
                 "ageSeconds": age // 1000, "stale": age > RELAY_STALE_MS,
                 "error": f"Relay sample is stale ({age // 60_000} min)." if age > RELAY_STALE_MS else None}

@@ -283,8 +283,13 @@ class EventsDbService:
             return {}
         out = {}
         with self._lock:
+            twice = self.sources.duplicates()
             for src in self.sources.list():
                 if not src["enabled"]:
+                    continue
+                if src["id"] in twice:
+                    out[src["id"]] = self.status[src["id"]] = {"atMs": int(self._now() * 1000), "ok": False, "counts": None,
+                                                               "error": f"{twice[src['id']]} already collects this database."}
                     continue
                 st = SourceState(self.folder, src["id"])
                 ev, ss = st.pending()

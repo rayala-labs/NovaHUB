@@ -84,6 +84,18 @@ export function useEntities(d: ReachData) {
   return useMemo(() => entities(d, scope), [d.infra, d.capacity, d.uag, d.global, d.clients, scope]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+/** Two pods can share a vCenter: its hosts and datastores are listed under each pod, but totals count each one once (worst state wins). */
+function once<T extends { level?: string | null }>(rows: T[], key: (r: T) => string): T[] {
+  const seen = new Map<string, T>();
+  const rank = (r: T) => ({ down: 3, warn: 2, unknown: 1 } as Record<string, number>)[r.level ?? "unknown"] ?? 0;
+  for (const r of rows) {
+    const k = key(r).toLowerCase(), had = seen.get(k);
+    if (!had || rank(r) > rank(had)) seen.set(k, r);
+  }
+  return [...seen.values()];
+}
+export const vcLabel = (name?: string | null) => { const n = (name ?? "").trim().toLowerCase(); return /^[\d.]+$/.test(n) ? n : n.split(".")[0]; };
+
 export type SiteRow = { id: string; name: string; restricted: boolean; env: string; pods: Pod[]; sessions: number; level: ReachLevel; score: number | null;
   csUp: number; csTotal: number; machines: number | null; available: number | null; inUse: number | null; usedPercent: number | null };
 /** Application pool (an app published from a farm) as the capacity poll reads it. */
@@ -166,15 +178,19 @@ export function entities(d: ReachData, scope: Scope) {
   })).filter((g) => (scope.env === "all" || g.envs.some((x) => envMatch(scope.env, x)))
     // Under one pod, a Global Entitlement shows when that pod is one of its member pods (or members are unknown).
     && (scope.pod === "all" || !g.podNames?.length || g.podNames.some((n) => inScope(scope, n, envOfPod(n)))));
-  const gateways = rows("gateway");
+  const gateways = rows("gateway"), vcenters = rows("virtual-center"), datastores = cap<ReachDatastoreRow>("datastores");
   return {
+    totals: {
+      vcenters: once(vcenters, (r) => vcLabel(r.name)), esxi: once(esxi, (r) => `${vcLabel(r.vCenter) || r.podId}|${r.name}`),
+      datastores: once(datastores, (r) => `${vcLabel(r.vCenter) || r.podId}|${r.id}`)
+    },
     pods, sites: siteRows([...sites.values()], rows("connection-server"), cap<ReachPoolRow>("pools")), gatewaysAll: mergeGateways(gateways, uags),
-    cs: rows("connection-server"), gateways, vcenters: rows("virtual-center"), esxi, clusters: [...clusterMap.values()],
+    cs: rows("connection-server"), gateways, vcenters, esxi, clusters: [...clusterMap.values()],
     services: [...rows("ad-domain"), ...rows("saml"), ...rows("true-sso"), ...rows("events-db")],
     svc: (["ad-domain", "saml", "true-sso", "events-db"] as const).flatMap((k) => rows(k).map((r) => ({ ...r, svcKind: k }))),
     appPools: capPods.flatMap((p) => (((p as unknown as { appPools?: { items?: AppPoolRow[] } }).appPools?.items) ?? []).map((x) => ({ ...x, podId: p.podId, podName: p.podName, restricted: envP(p) === "Restricted", env: envP(p) }))),
     pools: cap<ReachPoolRow>("pools"), farms: cap<ReachFarmRow>("farms"), rds: cap<ReachRdsHostRow>("rdsHosts"),
-    datastores: cap<ReachDatastoreRow>("datastores"), problems: cap<ReachProblemMachine>("problemMachines"),
+    datastores, problems: cap<ReachProblemMachine>("problemMachines"),
     uags, ge, licenses: (d.infra?.pods ?? []).filter((p) => keep.has(p.podId ?? p.podName)).map((p) => ({ podId: p.podId ?? p.podName, podName: p.podName, license: p.license }))
   };
 }
