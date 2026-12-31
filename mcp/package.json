@@ -1,0 +1,21 @@
+{
+  "name": "nova-hub-mcp",
+  "version": "1.0.5",
+  "private": true,
+  "description": "Read-only MCP server wrapping Nova Hub web API (localhost:8080)",
+  "type": "module",
+  "bin": {
+    "nova-hub-mcp": "./src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "smoke": "node src/smoke-list-tools.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3"
+  }
+}

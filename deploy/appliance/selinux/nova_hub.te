@@ -1,0 +1,127 @@
+policy_module(nova_hub, 1.0.1)
+
+# Nova Hub. Built in Kickstart with /usr/share/selinux/devel/Makefile, loaded with semodule.
+# Only nova-hub.service enters nova_hub_t, through the venv/bin/nova-hub interpreter copy.
+# Root oneshots (keys, accounts, first boot, TLS) run venv/bin/python and stay unconfined_service_t.
+
+########################################
+# Declarations
+
+type nova_hub_t;
+type nova_hub_exec_t;
+init_daemon_domain(nova_hub_t, nova_hub_exec_t)
+
+# Permissive until the first Rocky VM AVC capture is reviewed by Platform. Delete this line to enforce.
+permissive nova_hub_t;
+
+type nova_hub_opt_t;
+files_type(nova_hub_opt_t)
+
+type nova_hub_conf_t;
+files_config_file(nova_hub_conf_t)
+
+type nova_hub_tls_t;
+files_type(nova_hub_tls_t)
+
+type nova_hub_keys_t;
+files_type(nova_hub_keys_t)
+
+type nova_hub_smb_t;
+files_type(nova_hub_smb_t)
+
+type nova_hub_var_lib_t;
+files_type(nova_hub_var_lib_t)
+
+type nova_hub_log_t;
+logging_log_file(nova_hub_log_t)
+
+########################################
+# Hub
+
+gen_require(`
+	type init_t;
+	type init_var_run_t;
+	type mount_t;
+	type cifs_t;
+	class process2 { nnp_transition nosuid_transition };
+')
+
+allow nova_hub_t self:process { getsched setsched signal_perms };
+allow nova_hub_t self:fifo_file rw_fifo_file_perms;
+allow nova_hub_t self:unix_stream_socket create_stream_socket_perms;
+allow nova_hub_t self:unix_dgram_socket create_socket_perms;
+allow nova_hub_t self:tcp_socket { accept listen create_stream_socket_perms };
+allow nova_hub_t self:udp_socket create_socket_perms;
+allow nova_hub_t self:netlink_route_socket r_netlink_socket_perms;
+
+# Interpreter, standard library, release tree (wheels carry shared objects).
+allow nova_hub_t nova_hub_exec_t:file mmap_exec_file_perms;
+list_dirs_pattern(nova_hub_t, nova_hub_opt_t, nova_hub_opt_t)
+read_lnk_files_pattern(nova_hub_t, nova_hub_opt_t, nova_hub_opt_t)
+allow nova_hub_t nova_hub_opt_t:file mmap_exec_file_perms;
+dontaudit nova_hub_t nova_hub_opt_t:dir { write add_name };
+files_read_usr_files(nova_hub_t)
+libs_use_ld_so(nova_hub_t)
+libs_use_shared_libs(nova_hub_t)
+
+# Read-only configuration and the Hub certificate; keys arrive only through LoadCredential=.
+list_dirs_pattern(nova_hub_t, nova_hub_conf_t, nova_hub_conf_t)
+read_files_pattern(nova_hub_t, nova_hub_conf_t, nova_hub_conf_t)
+list_dirs_pattern(nova_hub_t, nova_hub_tls_t, nova_hub_tls_t)
+read_files_pattern(nova_hub_t, nova_hub_tls_t, nova_hub_tls_t)
+
+# Data and logs.
+manage_dirs_pattern(nova_hub_t, nova_hub_var_lib_t, nova_hub_var_lib_t)
+manage_files_pattern(nova_hub_t, nova_hub_var_lib_t, nova_hub_var_lib_t)
+allow nova_hub_t nova_hub_var_lib_t:file map;
+files_search_var_lib(nova_hub_t)
+manage_dirs_pattern(nova_hub_t, nova_hub_log_t, nova_hub_log_t)
+manage_files_pattern(nova_hub_t, nova_hub_log_t, nova_hub_log_t)
+logging_search_logs(nova_hub_t)
+files_manage_generic_tmp_dirs(nova_hub_t)
+files_manage_generic_tmp_files(nova_hub_t)
+
+# HTTPS listener on 8443 (http_port_t). Outbound targets are operator-configured hosts and ports
+# (Connection Servers, vCenter, ESXi, UAG, AD, Relay, webhooks); the network and firewall restrict them.
+corenet_tcp_bind_generic_node(nova_hub_t)
+corenet_tcp_bind_http_port(nova_hub_t)
+corenet_tcp_connect_all_ports(nova_hub_t)
+sysnet_dns_name_resolve(nova_hub_t)
+auth_use_nsswitch(nova_hub_t)
+
+files_read_etc_files(nova_hub_t)
+miscfiles_read_generic_certs(nova_hub_t)
+miscfiles_read_localization(nova_hub_t)
+kernel_read_system_state(nova_hub_t)
+dev_read_urand(nova_hub_t)
+dev_read_rand(nova_hub_t)
+fs_getattr_xattr_fs(nova_hub_t)
+
+# Profile shares: read-only CIFS mounts under /mnt/nova-hub.
+files_list_mnt(nova_hub_t)
+allow nova_hub_t cifs_t:filesystem getattr;
+allow nova_hub_t cifs_t:dir list_dir_perms;
+allow nova_hub_t cifs_t:file read_file_perms;
+
+# LoadCredential= copies land in /run/credentials as init_var_run_t.
+allow nova_hub_t init_var_run_t:dir search_dir_perms;
+allow nova_hub_t init_var_run_t:file read_file_perms;
+
+########################################
+# systemd: resolves ExecStart= through the current symlink, enters nova_hub_t under
+# NoNewPrivileges=, reads the host keys for LoadCredential=, and creates/appends the service logs.
+
+list_dirs_pattern(init_t, nova_hub_opt_t, nova_hub_opt_t)
+read_lnk_files_pattern(init_t, nova_hub_opt_t, nova_hub_opt_t)
+allow init_t nova_hub_opt_t:file getattr;
+allow init_t nova_hub_t:process2 { nnp_transition nosuid_transition };
+allow init_t nova_hub_keys_t:dir search_dir_perms;
+allow init_t nova_hub_keys_t:file read_file_perms;
+allow init_t nova_hub_log_t:dir { search_dir_perms add_entry_dir_perms };
+allow init_t nova_hub_log_t:file { create getattr append_file_perms open };
+
+########################################
+# mount.cifs reads the share credential files; the Hub domain has no access.
+
+allow mount_t nova_hub_smb_t:dir search_dir_perms;
+allow mount_t nova_hub_smb_t:file read_file_perms;

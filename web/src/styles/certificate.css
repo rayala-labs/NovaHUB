@@ -1,0 +1,37 @@
+/* Settings › Certificate */
+.cert-card__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cert-card__head h3 { margin: 0; white-space: nowrap; }
+.cert-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 24px; margin: 14px 0 0; }
+.cert-dl dt { color: var(--ink-muted); font-size: var(--fs-sm); white-space: nowrap; }
+.cert-dl dd { margin: 0; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+.cert-mono { font-family: var(--font-code); font-size: var(--fs-sm); letter-spacing: .02em; }
+.cert-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: var(--fw-semibold); background: var(--surface-sunk); color: var(--ink-muted); white-space: nowrap; margin-left: 6px; }
+.cert-dl .cert-pill, .cert-check .cert-pill, .cert-status .cert-pill { margin-left: 0; }
+.cert-pill--ok { background: var(--ok-soft); color: var(--ok); }
+.cert-pill--warn { background: var(--warn-soft); color: var(--warn); }
+.cert-pill--error { background: var(--bad-soft); color: var(--bad); }
+.rl-dialog__box.cert-dlg { width: min(980px, 94vw); max-height: 88vh; overflow: auto; }
+.cert-hosts { white-space: nowrap; }
+.cert-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); }
+.cert-tab { border: 0; background: none; padding: 6px 12px; font: inherit; color: var(--ink-muted); cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+.cert-tab--on { color: var(--ink, #1b2430); border-bottom-color: var(--accent, #2f6fed); font-weight: var(--fw-semibold); }
+.cert-table-wrap { overflow-x: auto; }
+.cert-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.cert-table th, .cert-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.cert-table th { color: var(--ink-muted); font-weight: var(--fw-semibold); }
+.cert-table tbody tr { cursor: pointer; }
+.cert-row--on { background: var(--info-soft); }
+.cert-pfx { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.rl-dialog__box .cert-pfx label { display: flex; flex-direction: column; gap: 4px; }
+.cert-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cert-check { display: grid; grid-template-columns: 72px max-content minmax(0, 1fr); gap: 10px; align-items: center; font-size: var(--fs-sm); }
+.cert-check__label { font-weight: var(--fw-semibold); white-space: nowrap; }
+.cert-check__detail { color: var(--ink-muted); white-space: nowrap; }
+.cert-status { display: flex; gap: 10px; align-items: center; font-size: var(--fs-sm); }
+.cert-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Standby node banner */
+.ha-standby-banner { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 10px 16px; background: var(--hd-warn, #8a5a10); color: #fff; font-size: var(--fs-body); white-space: nowrap; }
+.ha-standby-banner strong { font-weight: var(--fw-semibold); letter-spacing: 0.06em; }
+.ha-standby-banner a { color: #fff; text-decoration: underline; font-weight: var(--fw-semibold); }
+.ha-standby-banner--decom { background: var(--nv-err, #D04A4A); }

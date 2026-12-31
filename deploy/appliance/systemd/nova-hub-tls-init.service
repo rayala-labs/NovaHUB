@@ -1,0 +1,48 @@
+[Unit]
+Description=Nova Hub first-boot self-signed certificate
+Documentation=file:/opt/nova-hub/current/docs/NOVA-HUB-APPLIANCE.md
+Wants=network-online.target
+After=network-online.target nova-hub-firstboot.service
+Before=nova-hub.service
+ConditionPathExists=!/etc/nova-hub/tls/hub-cert.pem
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/nova-hub/current
+ExecStart=/opt/nova-hub/current/venv/bin/python -m hhd.appliance.tls_selfsigned
+TimeoutStartSec=120s
+UMask=0077
+MemoryMax=256M
+TasksMax=16
+LimitNOFILE=256
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/nova-hub
+ReadWritePaths=/etc/nova-hub/tls
+InaccessiblePaths=/etc/nova-hub/keys /etc/nova-hub/smb
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

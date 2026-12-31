@@ -1,0 +1,7 @@
+*.cmd text eol=crlf
+*.bat text eol=crlf
+deploy/appliance/kickstart/** text eol=lf
+deploy/appliance/systemd/** text eol=lf
+deploy/appliance/firewalld/** text eol=lf
+deploy/appliance/selinux/** text eol=lf
+deploy/appliance/requirements.lock text eol=lf

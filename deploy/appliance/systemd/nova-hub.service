@@ -1,0 +1,71 @@
+[Unit]
+Description=Nova Hub
+Documentation=file:/opt/nova-hub/current/docs/NOVA-HUB-APPLIANCE.md
+Wants=network-online.target nova-hub-keys.service
+After=network-online.target nova-hub-keys.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+ConditionPathIsReadWrite=/var/lib/nova-hub
+ConditionPathExists=/etc/nova-hub/appsettings.Local.json
+ConditionPathExists=/etc/nova-hub/tls/hub-cert.pem
+ConditionPathExists=/etc/nova-hub/tls/hub-key.pem
+
+[Service]
+Type=simple
+User=nova-hub
+Group=nova-hub
+WorkingDirectory=/opt/nova-hub/current
+ExecStart=/opt/nova-hub/current/venv/bin/nova-hub -m hhd.server
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=90
+TimeoutStopSec=45
+KillSignal=SIGINT
+# systemd opens these as root and follows symlinks, so they live in a root-owned folder the Hub can only read
+# (root:nova-hub 0750, files 0640, pre-created by Kickstart, rotated by /etc/logrotate.d/nova-hub).
+StandardOutput=append:/var/log/nova-hub-service/service-stdout.log
+StandardError=append:/var/log/nova-hub-service/service-stderr.log
+Environment=HHD_SERVICE_LOG_DIR=/var/log/nova-hub-service
+UMask=0077
+MemoryHigh=5G
+MemoryMax=6G
+TasksMax=512
+LimitNOFILE=8192
+
+Environment=HHD_SERVICE=1
+Environment=HHD_REQUIRE_TLS=1
+Environment=HHD_HOST=0.0.0.0
+Environment=HHD_PORT=8443
+Environment=HHD_CONFIG=/etc/nova-hub/appsettings.Local.json
+Environment=HHD_TLS_CERT=/etc/nova-hub/tls/hub-cert.pem
+Environment=HHD_TLS_KEY=/etc/nova-hub/tls/hub-key.pem
+Environment=ProgramData=/var/lib
+LoadCredential=secrets-v1:/etc/nova-hub/keys/secrets-v1.key
+LoadCredential=transit-v1:/etc/nova-hub/keys/transit-v1.key
+
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHome=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/nova-hub /var/log/nova-hub
+ReadOnlyPaths=/etc/nova-hub /opt/nova-hub
+InaccessiblePaths=-/usr/bin/vmtoolsd -/usr/bin/vmware-rpctool -/etc/nova-hub/smb -/etc/nova-hub/keys
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

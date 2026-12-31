@@ -1,0 +1,46 @@
+[Unit]
+Description=Nova Hub console status
+Documentation=file:/opt/nova-hub/current/docs/NOVA-HUB-APPLIANCE.md
+After=vmtoolsd.service nova-hub-accounts.service nova-hub-firstboot.service nova-hub-keys.service nova-hub-tls-init.service
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/nova-hub/current
+ExecStart=/opt/nova-hub/current/venv/bin/python -m hhd.appliance.console_status
+TimeoutStartSec=60s
+UMask=0022
+MemoryMax=128M
+TasksMax=16
+LimitNOFILE=256
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/nova-hub
+ReadWritePaths=/etc/issue.d
+InaccessiblePaths=/etc/nova-hub/keys /etc/nova-hub/smb /etc/nova-hub/tls /etc/nova-hub/entra
+RestrictAddressFamilies=AF_UNIX AF_VSOCK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,72 @@
+# Local editor rules
+.cursor/
+
+# Dependencies / build
+node_modules/
+web/dist/
+*.user
+.vs/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+**/appsettings.Local.json
+coverage/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+backend/pytest-results.xml
+backend/data/
+backend/logs/
+wheelhouse/
+
+# Package / publish output
+package/
+publish/
+artifacts/
+deploy/runtime/
+
+# Old .NET build output (kept out of git)
+bin/
+obj/
+TestResults/
+dist-installer/
+build_info.json
+
+# CI caches (see .gitlab-ci.yml)
+.npm/
+.pip/
+
+# Installer / release output and local scratch (never commit)
+dist-installer/
+out/
+out-*/
+exe-stage/
+*.exe
+*.ova
+*.ovf
+*.vmdk
+*.zip
+*.bundle
+*.mbox
+*.patch
+*.orig
+*.rej
+*.bak
+*.pid
+SHA256SUMS.txt
+tools/*.png
+shots/
+web/tsconfig.tsbuildinfo
+
+# Local appliance build allowlist (never commit real vCenter hosts)
+deploy/appliance/approved-sources.local.json
+

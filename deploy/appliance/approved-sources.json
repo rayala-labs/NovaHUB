@@ -1,0 +1,22 @@
+{
+  "rockyLinux10": {
+    "isoFilename": "Rocky-10.3-x86_64-dvd1.iso",
+    "isoSha256": "de2e4426cd5177ff9f4760bfa2b5b4dea44f771dfef5daeffde1680d6223e1d0",
+    "approvedBy": "pending Platform/Security sign-off",
+    "approvedAt": "2026-12-27"
+  },
+  "tooling": {
+    "packerVersion": "1.16.0",
+    "vspherePluginVersion": "2.5.0",
+    "ovftoolVersion": "",
+    "scannerName": "pip-audit",
+    "scannerVersion": "2.10.1"
+  },
+  "proposedVsphereServers": [
+    "vcenter.lab.example"
+  ],
+  "approvedVsphereServers": [
+    "vcenter.lab.example"
+  ],
+  "riskAcceptance": "I accept the risk: build the Nova Hub test OVF only against an approved lab vCenter listed above (2026-12-27)"
+}

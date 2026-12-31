@@ -1,0 +1,38 @@
+/* Teams notification rules (Settings › Monitoring › Teams) */
+.tr-rules { position: relative; }
+.tr-msg { margin: 0 0 8px; color: var(--ok, #2e7d32); font-size: var(--fs-sm); }
+.tr-table { margin-top: 4px; }
+.tr-table .tr-c-name { width: 20%; }
+.tr-table .tr-c-sev { width: 10%; }
+.tr-table .tr-c-on { width: 12%; }
+.tr-table .tr-c-hooks { width: 15%; }
+.tr-table .tr-c-rep { width: 17%; }
+.tr-table .tr-c-scope { width: 15%; }
+.tr-table .tr-c-act { width: 11%; }
+.tr-table td, .tr-table th { padding-left: 6px; padding-right: 6px; }
+.tr-table td:first-child, .tr-table th:first-child { padding-left: 10px; }
+.settings-page .tr-table select, .tr-table select { width: 100%; min-width: 0; height: 30px; padding: 0 4px 0 8px; font-size: var(--fs-table); }
+.tr-table .set-switch { align-items: center; gap: 8px; }
+.tr-table .set-switch__track { margin-top: 0; }
+.tr-table td, .tr-table th { white-space: nowrap; }
+.tr-table td { overflow: visible; }
+.tr-name { overflow: hidden !important; text-overflow: ellipsis; }
+.tr-table tr.tr-group th { text-align: left; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted, #6b7280); text-transform: none; padding-top: 12px; background: transparent; }
+.tr-table tbody:first-of-type tr.tr-group th { padding-top: 6px; }
+.tr-table tr.tr-off td.tr-name { color: var(--muted, #6b7280); }
+.tr-table .set-switch .set-field__label { font-size: var(--fs-sm); }
+.tr-act { text-align: right; }
+.tr-act .btn { white-space: nowrap; }
+.tr-multi { position: relative; min-width: 0; }
+.tr-multi__btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; box-sizing: border-box;
+  font: inherit; font-size: var(--fs-table); color: inherit; background: var(--surface, #fff); border: 1px solid var(--rule, #d0d5dd); border-radius: var(--radius, 4px); height: 30px; padding: 0 6px 0 8px; cursor: pointer; text-align: left; }
+.tr-multi__btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tr-multi__btn svg { flex: none; opacity: .7; }
+.tr-multi__menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 30; min-width: 220px; max-width: 320px; background: var(--surface, #fff);
+  border: 1px solid var(--rule, #d0d5dd); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.14); padding: 8px; display: flex; flex-direction: column; gap: 4px; white-space: normal; }
+.tr-multi__q { width: 100%; box-sizing: border-box; margin-bottom: 2px; }
+.tr-multi__list { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.tr-multi__opt { display: flex; align-items: center; gap: 6px; font-size: var(--fs-table); cursor: pointer; }
+.tr-multi__opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-multi__foot { display: flex; justify-content: flex-end; gap: 6px; border-top: 1px solid var(--rule, #e5e7eb); padding-top: 6px; margin-top: 2px; }
+.tr-multi__menu--up { top: auto; bottom: calc(100% + 4px); }
