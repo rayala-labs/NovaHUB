@@ -33,6 +33,8 @@ List tables virtualize Show All above 200 rows; filter, sort and export still co
 <img width="320" height="180" alt="image" src="https://github.com/user-attachments/assets/ad45856f-4249-40fe-a4ac-a78893a3a13a" />
 <img width="320" height="180" alt="image" src="https://github.com/user-attachments/assets/74097144-c0af-487a-bb68-c2c37fe97f78" />
 <img width="320" height="180" alt="image" src="https://github.com/user-attachments/assets/81154284-be80-4e7f-ac6b-5e6ddf6eda86" />
+<img width="320" height="403" alt="image" src="https://github.com/user-attachments/assets/a6bdc4f6-3afe-4908-a9c0-ac8d66e0da18" />
+
 
 
 
