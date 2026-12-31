@@ -27,6 +27,17 @@ The header search uses a permission-aware local index of current sessions, users
 
 List tables virtualize Show All above 200 rows; filter, sort and export still cover the full result.
 
+<img width="320" height="250" alt="nova-hub-home-dark-full" src="https://github.com/user-attachments/assets/9e385b40-f645-4726-9911-f047408102ae" />
+<img width="320" height="240" alt="image" src="https://github.com/user-attachments/assets/2a7c9c68-3a5a-4c8a-8bc9-6c37b6a13533" />
+<img width="320" height="235" alt="image" src="https://github.com/user-attachments/assets/96de59f5-2f7e-471c-af07-693d9f19abac" />
+<img width="320" height="180" alt="image" src="https://github.com/user-attachments/assets/ad45856f-4249-40fe-a4ac-a78893a3a13a" />
+<img width="320" height="180" alt="image" src="https://github.com/user-attachments/assets/74097144-c0af-487a-bb68-c2c37fe97f78" />
+<img width="320" height="180" alt="image" src="https://github.com/user-attachments/assets/81154284-be80-4e7f-ac6b-5e6ddf6eda86" />
+
+
+
+
+
 ## Layout
 
 | Path | What |
@@ -81,7 +92,7 @@ Python 3.12 with `backend/requirements.txt` installed, and Node 20 or later. No 
 python -m unittest discover -s backend/tests -t backend
 cd mcp && npm ci && npm test
 ```
-<img width="320" height="389" alt="nova-hub-home-dark-full" src="https://github.com/user-attachments/assets/9e385b40-f645-4726-9911-f047408102ae" />
+
 
 ## License
 
