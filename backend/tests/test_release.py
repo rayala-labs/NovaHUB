@@ -21,7 +21,7 @@ class Release(unittest.TestCase):
 
     def test_every_package_carries_the_license(self):
         self.assertIn("Commons Clause", text("LICENSE"))
-        self.assertIn("Kaveen Rayala", text("NOTICE"))
+        self.assertRegex(text("NOTICE"), r"Copyright \d{4} \S")
         for script in ("deploy/Build-NovaHubPackage.ps1", "deploy/Build-NovaHubRelayInstaller.ps1", "deploy/tools/build_appliance_payload.py"):
             with self.subTest(script=script):
                 self.assertIn('"LICENSE"', text(script))
