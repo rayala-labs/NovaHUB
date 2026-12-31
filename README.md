@@ -3,6 +3,8 @@
 Nova Hub is an on-premises diagnostics, operations and support platform for Omnissa Horizon. It combines infrastructure health, session diagnostics, Help Desk workflows, capacity insights, alerting, reporting and integration management in one application.
 
 Horizon and Unified Access Gateway collection is read-only by default. Optional support actions require both an assigned action role and explicit feature enablement. Actions use the operator's own Horizon credentials, never the monitoring account, and are written to the Hub audit log.
+<img width="3200" height="2036" alt="nova-hub-home-light" src="https://github.com/user-attachments/assets/04fc1c2b-d8b9-45ee-9348-986145193406" />
+
 
 ## What it covers
 
@@ -77,6 +79,7 @@ Python 3.12 with `backend/requirements.txt` installed, and Node 20 or later. No 
 python -m unittest discover -s backend/tests -t backend
 cd mcp && npm ci && npm test
 ```
+<img width="3200" height="3892" alt="nova-hub-home-dark-full" src="https://github.com/user-attachments/assets/9e385b40-f645-4726-9911-f047408102ae" />
 
 ## License
 
